@@ -1,8 +1,7 @@
 import * as core from "@actions/core";
 
 import { upsertComment } from "./comment";
-import { ExperimentFailure, runEval } from "./braintrust";
-import type { ExperimentSummary } from "braintrust";
+import { type ExperimentSummary, runEval } from "./braintrust";
 import { z } from "zod";
 
 const nodeManagers = ["npm", "pnpm"];
@@ -94,94 +93,40 @@ async function main(): Promise<void> {
     metrics: args.data.report_metrics,
   };
 
+  const tables: string[] = [];
+  let update: Promise<void> | undefined;
   try {
-    await runEval(args.data, summaries => onSummary(summaries, reportFilters));
-    await runUpdateComments(true, reportFilters);
+    await runEval(args.data, summary => {
+      tables.push(formatSummary(summary, reportFilters));
+      if (!update) {
+        update = upsertComment(TITLE + tables.join("\n\n"))
+          .catch(error => core.warning(`Live comment update failed: ${error}`))
+          .finally(() => {
+            update = undefined;
+          });
+      }
+    });
   } catch (error) {
-    core.error(`Eval command failed: ${error}`);
-    await upsertComment(`${TITLE}Evals failed: ${error}`);
+    await update;
+    const logs = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`;
+    await upsertComment(
+      TITLE +
+        [
+          `Evals failed. See the [workflow logs](${logs}) for details.`,
+          ...tables,
+        ].join("\n\n"),
+    );
     throw error;
-  } finally {
-    await currentUpdate;
   }
+  await update;
+  await upsertComment(
+    TITLE + (tables.join("\n\n") || "No experiments to report"),
+  );
 }
 
 interface ReportFilters {
   scores: string[];
   metrics: string[];
-}
-
-const allSummaries: (ExperimentSummary | ExperimentFailure)[] = [];
-function onSummary(
-  summary: (ExperimentSummary | ExperimentFailure)[],
-  reportFilters: ReportFilters,
-) {
-  allSummaries.push(...summary);
-  runUpdateComments(false, reportFilters);
-}
-
-async function runUpdateComments(
-  mustRun: boolean,
-  reportFilters: ReportFilters,
-) {
-  queuedUpdates += 1;
-  await updateComments(mustRun, reportFilters);
-}
-
-let queuedUpdates = 0;
-let currentUpdate: Promise<void> = Promise.resolve();
-async function updateComments(mustRun: boolean, reportFilters: ReportFilters) {
-  if (queuedUpdates > 1 && !mustRun) {
-    return;
-  }
-
-  currentUpdate = (async () => {
-    while (queuedUpdates > 0) {
-      const summaryTables = allSummaries.map(
-        (summary: ExperimentSummary | ExperimentFailure, idx) => {
-          // As a somewhat ridiculous hack, we know that we _first_ print errors, and then the summary,
-          // for experiments that fail.
-          if (idx > 0 && "errors" in allSummaries[idx - 1]) {
-            return "";
-          }
-          if ("errors" in summary) {
-            let prefix = "**‼️** ";
-            if (
-              idx < allSummaries.length - 1 &&
-              !("errors" in allSummaries[idx + 1])
-            ) {
-              prefix += formatSummary(
-                allSummaries[idx + 1] as ExperimentSummary,
-                reportFilters,
-              );
-            } else {
-              prefix += `**${summary.evaluatorName} failed to run**`;
-            }
-            const errors = "```\n" + summary.errors.join("\n") + "\n```";
-            return (
-              prefix +
-              "\n" +
-              `<details>
-<summary>Expand to see errors</summary>
-
-${errors}
-
-</details>`
-            );
-          }
-          return formatSummary(summary, reportFilters);
-        },
-      );
-      const comment =
-        TITLE +
-        (summaryTables.length > 0
-          ? summaryTables.join("\n\n")
-          : "No experiments to report");
-      await upsertComment(comment);
-      queuedUpdates -= 1;
-    }
-  })();
-  await currentUpdate;
 }
 
 interface ReportRow {
@@ -195,7 +140,10 @@ export function formatSummary(
   summary: ExperimentSummary,
   reportFilters: Partial<ReportFilters> = {},
 ) {
-  const text = `**[${summary.projectName} (${summary.experimentName})](${summary.experimentUrl})**`;
+  const label = `${summary.projectName} (${summary.experimentName})`;
+  const text = summary.experimentUrl
+    ? `**[${label}](${summary.experimentUrl})**`
+    : `**${label}**`;
   const reportScores = reportFilters.scores ?? [];
   const reportMetrics = reportFilters.metrics ?? [];
 
@@ -205,8 +153,8 @@ export function formatSummary(
     )
     .map(([name, scoreSummary]) => {
       let diffText = "";
-      if (scoreSummary.diff !== undefined) {
-        const diffN = round(scoreSummary.diff, 2) * 100;
+      if (scoreSummary.diff != null) {
+        const diffN = round(scoreSummary.diff * 100, 2);
         diffText =
           " " + (scoreSummary.diff >= 0 ? `(+${diffN}pp)` : `(${diffN}pp)`);
       }
@@ -225,7 +173,7 @@ export function formatSummary(
     )
     .map(([name, metricSummary]) => {
       let diffText = "";
-      if (metricSummary.diff !== undefined) {
+      if (metricSummary.diff != null) {
         const diffN = round(metricSummary.diff, 2);
         diffText =
           " " +

@@ -1,197 +1,168 @@
-import path from "path";
 import * as core from "@actions/core";
-import { spawn } from "child_process";
+import { exec } from "@actions/exec";
+import { which } from "@actions/io";
+import { spawn } from "node:child_process";
+import { statSync } from "node:fs";
+import { glob, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { createInterface } from "node:readline";
+import parseWindowsPaths from "string-argv";
+import { split } from "shlex";
+import { z } from "zod";
 
-import { Params } from "./main";
-import type { ExperimentSummary } from "braintrust";
+import type { Params } from "./main";
 
-export interface ExperimentFailure {
-  evaluatorName: string;
-  errors: string[];
+const cliPackage = "@braintrust/bt@0.34.0";
+
+const comparison = z.object({
+  name: z.string(),
+  diff: z.number().nullish(),
+  improvements: z.number().optional(),
+  regressions: z.number().optional(),
+});
+const summarySchema = z.object({
+  projectName: z.string(),
+  experimentName: z.string(),
+  experimentUrl: z.string().nullish(),
+  scores: z.record(z.string(), comparison.extend({ score: z.number() })),
+  metrics: z
+    .record(
+      z.string(),
+      comparison.extend({ metric: z.number(), unit: z.string() }),
+    )
+    .nullish(),
+});
+export type ExperimentSummary = z.infer<typeof summarySchema>;
+
+export async function evalPaths({
+  root,
+  paths,
+  runtime,
+}: Pick<Params, "root" | "paths" | "runtime">) {
+  const files = new Set<string>();
+  const inputs =
+    process.platform === "win32"
+      ? parseWindowsPaths(paths || ".")
+      : split(paths || ".");
+  for (const input of inputs) {
+    const absolute = path.resolve(root, input);
+    if (
+      runtime === "go" ||
+      !statSync(absolute, { throwIfNoEntry: false })?.isDirectory()
+    ) {
+      // bt accepts glob patterns. Absolute paths also protect leading dashes.
+      files.add(absolute);
+      continue;
+    }
+    // bt 0.34 discovers all languages in directories even with --language.
+    const patterns =
+      runtime === "node"
+        ? ["**/*.eval.{js,jsx,ts,tsx,cjs,mjs}"]
+        : ["**/*.eval.py", "**/eval_*.py", "**/*_eval.py"];
+    for await (const file of glob(patterns, {
+      cwd: absolute,
+      exclude: [
+        "**/{node_modules,.venv,venv,site-packages,dist-packages,__pycache__,vendor,.git}/**",
+      ],
+    })) {
+      files.add(path.join(absolute, file));
+    }
+  }
+  if (!files.size)
+    throw new Error(`No ${runtime} evals found in ${paths || "."}`);
+  return [...files];
 }
 
-type OnSummaryFn = (summary: (ExperimentSummary | ExperimentFailure)[]) => void;
-
-function snakeToCamelCase(str: string) {
-  return str.replace(/([-_][a-z])/g, group => group.charAt(1).toUpperCase());
-}
-
-const summaryKeyMap: Record<string, string> = {
-  ProjectName: "projectName",
-  ExperimentName: "experimentName",
-  ProjectID: "projectId",
-  projectID: "projectId",
-  ExperimentID: "experimentId",
-  experimentID: "experimentId",
-  ProjectURL: "projectUrl",
-  projectURL: "projectUrl",
-  ExperimentURL: "experimentUrl",
-  experimentURL: "experimentUrl",
-  ComparisonExperimentName: "comparisonExperimentName",
-  Scores: "scores",
-  Metrics: "metrics",
-  EvaluatorName: "evaluatorName",
-  Errors: "errors",
-};
-
-function normalizeSummaryKeys(value: Record<string, unknown>) {
-  return Object.fromEntries(
-    Object.entries(value).map(([key, entry]) => [
-      summaryKeyMap[key] ?? snakeToCamelCase(key),
-      entry,
-    ]),
+export async function runEval(
+  args: Params,
+  onSummary: (summary: ExperimentSummary) => void,
+) {
+  const root = await realpath(args.root);
+  const files = await evalPaths({ ...args, root });
+  const cliDir = await mkdtemp(
+    path.join(process.env.RUNNER_TEMP || tmpdir(), "braintrust-bt-"),
   );
-}
-
-function parseSummaryLine(line: string) {
   try {
-    const parsedLine = JSON.parse(line) as unknown;
-    if (
-      parsedLine === null ||
-      typeof parsedLine !== "object" ||
-      Array.isArray(parsedLine)
-    ) {
-      core.info(line);
-      return [];
-    }
-
-    // TODO: This is hacky and we should be parsing what comes off the wire.
-    // The JS/Python CLI emits snake_case JSONL while the Go SDK's
-    // ExperimentSummary marshals top-level fields as PascalCase.
-    const summary = normalizeSummaryKeys(parsedLine as Record<string, unknown>);
-    if (
-      ("errors" in summary && "evaluatorName" in summary) ||
-      ("experimentName" in summary &&
-        ("scores" in summary || "metrics" in summary))
-    ) {
-      return [summary as unknown as ExperimentSummary];
-    }
-
-    core.info(line);
-    return [];
-  } catch (e) {
-    if (line.startsWith("{") || line.startsWith("[")) {
-      core.error(`Failed to parse jsonl data: ${e}`);
+    // Install outside the checkout so the project's SDK cannot shadow bt.
+    await writeFile(path.join(cliDir, "package.json"), '{"private":true}');
+    if (args.package_manager === "pnpm") {
+      await exec("pnpm", ["add", "--ignore-workspace", cliPackage], {
+        cwd: cliDir,
+      });
     } else {
-      core.info(line);
+      await exec("npm", ["install", "--no-audit", "--no-fund", cliPackage], {
+        cwd: cliDir,
+      });
     }
-    return [];
-  }
-}
 
-async function runCommand(command: string, onSummary: OnSummaryFn) {
-  core.info(`> $ ${command}`);
-  return new Promise((resolve, reject) => {
-    const process = spawn(command, { shell: true });
-    let stdoutBuffer = "";
+    const language = args.runtime === "node" ? "js" : args.runtime;
+    const argv = [
+      path.join(cliDir, "node_modules/@braintrust/bt/bin/bt"),
+      "eval",
+      "--language",
+      language,
+      "--jsonl",
+      "--no-input",
+    ];
+    if (args.terminate_on_failure) argv.push("--terminate-on-failure");
+    argv.push(...files);
 
-    const handleStdoutLine = (line: string) => {
-      const trimmedLine = line.trim();
-      if (trimmedLine.length === 0) {
-        return;
-      }
-      const summaries = parseSummaryLine(trimmedLine);
-      if (summaries.length > 0) {
-        onSummary(summaries);
-      }
-    };
-
-    process.stdout?.on("data", (data: Buffer) => {
-      stdoutBuffer += data.toString();
-      const lines = stdoutBuffer.split("\n");
-      stdoutBuffer = lines.pop() ?? "";
-      lines.forEach(handleStdoutLine);
-    });
-
-    process.stderr?.on("data", (data: Buffer) => {
-      core.info(data.toString()); // Outputs the stderr of the command
-    });
-
-    process.on("close", code => {
-      if (stdoutBuffer.length > 0) {
-        handleStdoutLine(stdoutBuffer);
-        stdoutBuffer = "";
-      }
-
-      if (code === 0) {
-        resolve(null);
-      } else {
-        reject(new Error(`Command failed with exit code ${code}`));
-      }
-    });
-  });
-}
-
-export async function runEval(args: Params, onSummary: OnSummaryFn) {
-  const { api_key, root, paths, terminate_on_failure } = args;
-
-  // Add the API key to the environment
-  core.exportVariable("BRAINTRUST_API_KEY", api_key);
-
-  if (!process.env.OPENAI_API_KEY) {
-    core.exportVariable("OPENAI_API_KEY", api_key);
-  }
-
-  if (args.use_proxy) {
-    core.exportVariable("OPENAI_BASE_URL", "https://braintrustproxy.com/v1");
-  }
-
-  // Change working directory
-  process.chdir(path.resolve(root));
-
-  const terminateFlag = terminate_on_failure ? "--terminate-on-failure" : "";
-
-  const command = (() => {
-    switch (args.runtime.toLowerCase().trim()) {
-      case "node": {
-        const baseCommand = (() => {
-          switch (args.package_manager) {
-            case "":
-            case "npm":
-              return "npx braintrust";
-            case "pnpm":
-              return "pnpm dlx braintrust";
-            default:
-              throw new Error(
-                `Unsupported package manager: ${args.package_manager}`,
-              );
+    const uv = args.package_manager === "uv";
+    core.exportVariable("BRAINTRUST_API_KEY", args.api_key);
+    if (!process.env.OPENAI_API_KEY)
+      core.exportVariable("OPENAI_API_KEY", args.api_key);
+    if (args.use_proxy)
+      core.exportVariable("OPENAI_BASE_URL", "https://braintrustproxy.com/v1");
+    const env = { ...process.env };
+    // A pip workflow can select Python through PATH without activating a venv.
+    if (
+      args.runtime === "python" &&
+      !uv &&
+      !env.VIRTUAL_ENV &&
+      !env.BRAINTRUST_EVAL_PYTHON
+    ) {
+      env.BRAINTRUST_EVAL_PYTHON =
+        (await which("python")) || (await which("python3"));
+    }
+    core.info(`Running bt eval for ${files.length} ${language} path(s)`);
+    const child = spawn(
+      uv ? "uv" : process.execPath,
+      uv ? ["run", "--", process.execPath, ...argv] : argv,
+      {
+        cwd: root,
+        env,
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+    createInterface({ input: child.stdout }).on("line", line => {
+      if (line.trimStart().startsWith("{")) {
+        try {
+          const summary = summarySchema.safeParse(JSON.parse(line));
+          if (summary.success) {
+            onSummary(summary.data);
+            return;
           }
-        })();
-        return `${baseCommand} eval --jsonl ${terminateFlag} ${paths}`;
-      }
-      case "python": {
-        const baseCommand = (() => {
-          switch ((args.package_manager || "").toLowerCase().trim()) {
-            case "":
-            case "pip":
-              return `braintrust`;
-            case "uv":
-              return `uv run braintrust`;
-            default:
-              throw new Error(
-                `Unsupported package manager: ${args.package_manager}`,
-              );
-          }
-        })();
-        return `${baseCommand} eval --jsonl ${terminateFlag} ${paths}`;
-      }
-      case "go":
-        switch ((args.package_manager || "").toLowerCase().trim()) {
-          case "":
-          case "go":
-            if (terminate_on_failure) {
-              core.info("Ignoring terminate_on_failure for Go evals");
-            }
-            return `go run ${paths}`;
-          default:
-            throw new Error(
-              `Unsupported package manager: ${args.package_manager}`,
-            );
+        } catch {
+          // Eval code can also print arbitrary text to stdout.
         }
-      default:
-        throw new Error(`Unsupported runtime: ${args.runtime}`);
-    }
-  })();
-
-  await runCommand(command, onSummary);
+      }
+      core.info(line);
+    });
+    createInterface({ input: child.stderr }).on("line", line =>
+      core.info(line),
+    );
+    await new Promise<void>((resolve, reject) => {
+      child.once("error", reject);
+      child.once("close", (code, signal) => {
+        if (code === 0) resolve();
+        else
+          reject(
+            new Error(`bt eval failed (${signal ?? `exit code ${code}`})`),
+          );
+      });
+    });
+  } finally {
+    await rm(cliDir, { recursive: true, force: true });
+  }
 }

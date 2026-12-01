@@ -1,4 +1,4 @@
-import type { ExperimentSummary } from "braintrust";
+import type { ExperimentSummary } from "./braintrust";
 import { describe, expect, it } from "vite-plus/test";
 
 import { formatSummary, parseReportNames } from "./main";
@@ -11,13 +11,14 @@ const summary: ExperimentSummary = {
     Accuracy: {
       name: "Accuracy",
       score: 0.9,
-      diff: 0.05,
+      diff: 0.0123,
       improvements: 3,
       regressions: 1,
     },
     Completeness: {
       name: "Completeness",
       score: 0.8,
+      diff: null,
       improvements: 0,
       regressions: 2,
     },
@@ -34,6 +35,7 @@ const summary: ExperimentSummary = {
     Cost: {
       name: "Cost",
       metric: 0.02,
+      diff: null,
       unit: "$",
       improvements: 0,
       regressions: 0,
@@ -61,8 +63,10 @@ describe("formatSummary", () => {
       result.match(/Name \| Average \| Improvements \| Regressions/g),
     ).toHaveLength(1);
     expect(result).toContain("**Scores** | | |");
-    expect(result).toContain("Accuracy | 90% (+5pp)");
+    expect(result).toContain("Accuracy | 90% (+1.23pp)");
     expect(result).toContain("Completeness | 80%");
+    expect(result).toContain("Completeness | 80% |");
+    expect(result).toContain("Cost | 0.02$ |");
     expect(result).toContain("**Metrics** | | |");
     expect(result).toContain("Duration | 1.25s (-0.1s)");
     expect(result).toContain("Cost | 0.02$");
@@ -77,7 +81,7 @@ describe("formatSummary", () => {
       metrics: ["Duration"],
     });
 
-    expect(result).toContain("Accuracy | 90% (+5pp)");
+    expect(result).toContain("Accuracy | 90% (+1.23pp)");
     expect(result).toContain("Duration | 1.25s (-0.1s)");
     expect(result).not.toContain("Completeness");
     expect(result).not.toContain("Cost");

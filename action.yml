@@ -17,7 +17,9 @@ inputs:
     required: false
     default: "."
   paths:
-    description: "A list of paths (and glob patterns) to include in the evals"
+    description:
+      "Paths or globs relative to root. For Go, select one evalrunner main
+      package."
     required: false
     default: "."
   runtime:

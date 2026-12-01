@@ -34,9 +34,10 @@ jobs:
         run: go mod download
 
       - name: Run Evals
-        uses: braintrustdata/eval-action@v1
+        uses: braintrustdata/eval-action@v2
         with:
           api_key: ${{ secrets.BRAINTRUST_API_KEY }}
           runtime: go
           root: my_eval_dir
-          paths: .
+          # Main package that registers evals with evalrunner.
+          paths: ./cmd/evals

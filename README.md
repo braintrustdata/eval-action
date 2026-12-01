@@ -28,6 +28,8 @@ jobs:
         with:
           node-version: 22
 
+      - run: npm ci
+
       - name: Run evals
         uses: braintrustdata/eval-action@v2
         with:
@@ -49,7 +51,7 @@ jobs:
 | `paths`                | No       | Paths or glob patterns, relative to `root`, containing evals to run. Defaults to `.`.                                                                       |
 | `package_manager`      | No       | `npm` or `pnpm` for Node; `pip` or `uv` for Python; `go` for Go. Can be omitted for the default package manager.                                            |
 | `use_proxy`            | No       | Set to `true` to use the Braintrust proxy at `https://braintrustproxy.com/v1`, which can cache repetitive LLM calls and speed up evals. Defaults to `true`. |
-| `terminate_on_failure` | No       | Set to `true` to stop the eval process when an error occurs. Defaults to `false`. Ignored for Go evals.                                                     |
+| `terminate_on_failure` | No       | Set to `true` to stop the eval process when an error occurs. Defaults to `false`.                                                     |
 | `report_scores`        | No       | Comma- or newline-separated score names to include in the PR comment. Defaults to all available scores.                                                     |
 | `report_metrics`       | No       | Comma- or newline-separated metric names to include in the PR comment. Defaults to all available metrics.                                                  |
 | `github_token`         | No       | GitHub token used to create or update PR comments. Defaults to `${{ github.token }}`.                                                                       |
@@ -113,23 +115,26 @@ For more fully configured workflows, see the `examples` directory:
 
 ## Runtime behavior
 
-- **Node and Python:** the action runs `braintrust eval --jsonl` from `root` and
-  collects the emitted experiment summaries.
-- **Go:** the action runs `go run ${paths}` from `root`. To include Go eval
-  results in the PR comment, print each `ExperimentSummary` as one JSON line
-  after calling `result.Summarize(ctx)`:
+The action installs the standalone `@braintrust/bt@0.34.0` CLI in a temporary
+directory and runs `bt eval --jsonl` from `root`. The runner needs npm on
+`PATH`, or pnpm if you set `package_manager: pnpm`. Install your project's
+eval dependencies before running the action.
 
-  ```go
-  summary, err := result.Summarize(ctx)
-  if err != nil {
-      log.Fatal(err)
-  }
-  b, err := json.Marshal(summary)
-  if err != nil {
-      log.Fatal(err)
-  }
-  fmt.Println(string(b))
-  ```
+- **Node:** Install `braintrust` and your TypeScript runner (for example,
+  `tsx`) in the eval project. The CLI uses the project's runner to load evals.
+- **Python:** Install a compatible Braintrust SDK in the eval environment
+  (the examples use `braintrust==0.26.0`). For pip, activate the environment
+  or put its Python interpreter on `PATH`. Set `package_manager: uv` to run
+  the CLI inside `uv run`.
+- **Go:** Set `paths` to one Go main package that registers evals with
+  `evalrunner.RegisterEval` and calls `evalrunner.Main`. If your workflow
+  previously ran a Go program that printed its own summaries, migrate that
+  program to the [Go SDK eval runner](https://github.com/braintrustdata/braintrust-sdk-go/tree/main/examples/internal/eval-runner)
+  before upgrading the action.
+
+Separate paths with spaces or newlines. Quote paths that contain spaces.
+If the CLI exits with an error, the step fails and the PR comment includes
+completed summaries and a link to the workflow logs.
 
 The action creates or updates a single PR comment with a Braintrust link and a
 result table with score and metric sections. To show only selected results, set
