@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import path from "path";
 import * as core from "@actions/core";
 import { spawn } from "child_process";
@@ -122,6 +123,23 @@ async function runCommand(command: string, onSummary: OnSummaryFn) {
   });
 }
 
+function findBraintrustBin() {
+  const cwd = process.cwd();
+  const bin = process.platform === "win32" ? "braintrust.cmd" : "braintrust";
+  for (let dir = cwd; ; dir = path.dirname(dir)) {
+    const candidate = path.join(dir, "node_modules", ".bin", bin);
+    if (existsSync(candidate)) {
+      // Use a relative command so directory names never enter the shell command.
+      return `.${path.sep}${path.relative(cwd, candidate)}`;
+    }
+    if (dir === path.dirname(dir)) {
+      throw new Error(
+        `Could not find an installed Braintrust CLI in ${cwd} or its parents`,
+      );
+    }
+  }
+}
+
 export async function runEval(args: Params, onSummary: OnSummaryFn) {
   const { api_key, root, paths, terminate_on_failure } = args;
 
@@ -150,7 +168,7 @@ export async function runEval(args: Params, onSummary: OnSummaryFn) {
             case "npm":
               return "npx braintrust";
             case "pnpm":
-              return "pnpm exec braintrust";
+              return findBraintrustBin();
             default:
               throw new Error(
                 `Unsupported package manager: ${args.package_manager}`,
