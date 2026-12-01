@@ -94,6 +94,7 @@ jobs:
           version: 10
 
       - name: Install dependencies
+        working-directory: my_eval_dir
         run: pnpm install --frozen-lockfile
 
       - name: Run evals

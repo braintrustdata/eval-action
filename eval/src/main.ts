@@ -95,16 +95,22 @@ async function main(): Promise<void> {
 
   const tables: string[] = [];
   let update: Promise<void> | undefined;
+  async function postLiveResults() {
+    let count: number;
+    do {
+      count = tables.length;
+      try {
+        await upsertComment(TITLE + tables.join("\n\n"));
+      } catch (error) {
+        core.warning(`Live comment update failed: ${error}`);
+      }
+    } while (tables.length > count);
+    update = undefined;
+  }
   try {
     await runEval(args.data, summary => {
       tables.push(formatSummary(summary, reportFilters));
-      if (!update) {
-        update = upsertComment(TITLE + tables.join("\n\n"))
-          .catch(error => core.warning(`Live comment update failed: ${error}`))
-          .finally(() => {
-            update = undefined;
-          });
-      }
+      update ??= postLiveResults();
     });
   } catch (error) {
     await update;
@@ -119,9 +125,14 @@ async function main(): Promise<void> {
     throw error;
   }
   await update;
-  await upsertComment(
-    TITLE + (tables.join("\n\n") || "No experiments to report"),
-  );
+  const finalReport =
+    TITLE + (tables.join("\n\n") || "No experiments to report");
+  try {
+    await upsertComment(finalReport);
+  } catch (error) {
+    core.warning(`Final comment update failed, retrying: ${error}`);
+    await upsertComment(finalReport);
+  }
 }
 
 interface ReportFilters {

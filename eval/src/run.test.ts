@@ -30,15 +30,25 @@ it("retains completed summaries when bt exits during a live comment update", asy
     .mockResolvedValueOnce()
     .mockReturnValueOnce(liveComment)
     .mockResolvedValue(undefined);
+  let finishEval!: () => void;
+  const pendingEval = new Promise<void>(resolve => {
+    finishEval = resolve;
+  });
   vi.mocked(runEval).mockImplementation(async (_args, onSummary) => {
     onSummary({ projectName: "project", experimentName: "first", scores: {} });
     onSummary({ projectName: "project", experimentName: "second", scores: {} });
+    await pendingEval;
     throw new Error("bt eval failed (exit code 1)");
   });
 
   const finished = run();
   await vi.waitFor(() => expect(upsertComment).toHaveBeenCalledTimes(2));
   finishUpdate();
+  await vi.waitFor(() => expect(upsertComment).toHaveBeenCalledTimes(3));
+  expect(vi.mocked(upsertComment).mock.lastCall?.[0]).toContain(
+    "project (second)",
+  );
+  finishEval();
   await finished;
 
   const comment = vi.mocked(upsertComment).mock.lastCall?.[0];

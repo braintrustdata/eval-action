@@ -30,6 +30,7 @@ jobs:
 
       - name: Install Dependencies
         id: install
+        working-directory: my_eval_dir
         run: npm install
 
       - name: Run Evals

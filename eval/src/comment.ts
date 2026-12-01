@@ -58,12 +58,21 @@ const findComment = async (
   pullRequest: PullRequest,
   key: string,
 ): Promise<Comment | undefined> => {
+  let viewer: string | undefined;
   for await (const { data: comments } of octokit.paginate.iterator(
     octokit.rest.issues.listComments,
     { ...pullRequest, sort: "created", direction: "desc", per_page: 100 },
   )) {
-    const comment = comments.find(item => item.body?.includes(key));
-    if (comment?.body) return { ...comment, body: comment.body };
+    for (const comment of comments) {
+      if (!comment.body?.endsWith(key)) continue;
+      viewer ??= (
+        await octokit.graphql<{ viewer: { login: string } }>(
+          "{ viewer { login } }",
+        )
+      ).viewer.login;
+      if (comment.user?.login === viewer)
+        return { ...comment, body: comment.body };
+    }
   }
 };
 

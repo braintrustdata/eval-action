@@ -6,6 +6,7 @@ import { statSync } from "node:fs";
 import { glob, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import type { Readable } from "node:stream";
 import { createInterface } from "node:readline";
 import parseWindowsPaths from "string-argv";
 import { split } from "shlex";
@@ -45,13 +46,25 @@ export async function evalPaths({
     process.platform === "win32"
       ? parseWindowsPaths(paths || ".")
       : split(paths || ".");
+  const matches = new Set<string>();
   for (const input of inputs) {
     const absolute = path.resolve(root, input);
+    if (statSync(absolute, { throwIfNoEntry: false })) {
+      matches.add(absolute);
+      continue;
+    }
+    let matched = false;
+    for await (const entry of glob(input, { cwd: root })) {
+      matches.add(path.resolve(root, entry));
+      matched = true;
+    }
+    if (!matched) throw new Error(`No paths matched ${input}`);
+  }
+  for (const absolute of matches) {
     if (
       runtime === "go" ||
       !statSync(absolute, { throwIfNoEntry: false })?.isDirectory()
     ) {
-      // bt accepts glob patterns. Absolute paths also protect leading dashes.
       files.add(absolute);
       continue;
     }
@@ -72,6 +85,26 @@ export async function evalPaths({
   if (!files.size)
     throw new Error(`No ${runtime} evals found in ${paths || "."}`);
   return [...files];
+}
+
+export function readSummaries(
+  input: Readable,
+  onSummary: (summary: ExperimentSummary) => void,
+) {
+  createInterface({ input }).on("line", line => {
+    if (line.trimStart().startsWith("{")) {
+      try {
+        const summary = summarySchema.safeParse(JSON.parse(line));
+        if (summary.success) {
+          onSummary(summary.data);
+          return;
+        }
+      } catch {
+        // Eval code can also print arbitrary text to stdout.
+      }
+    }
+    core.info(line);
+  });
 }
 
 export async function runEval(
@@ -135,20 +168,7 @@ export async function runEval(
         stdio: ["ignore", "pipe", "pipe"],
       },
     );
-    createInterface({ input: child.stdout }).on("line", line => {
-      if (line.trimStart().startsWith("{")) {
-        try {
-          const summary = summarySchema.safeParse(JSON.parse(line));
-          if (summary.success) {
-            onSummary(summary.data);
-            return;
-          }
-        } catch {
-          // Eval code can also print arbitrary text to stdout.
-        }
-      }
-      core.info(line);
-    });
+    readSummaries(child.stdout, onSummary);
     createInterface({ input: child.stderr }).on("line", line =>
       core.info(line),
     );
