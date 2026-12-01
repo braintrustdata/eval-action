@@ -150,7 +150,7 @@ export async function runEval(args: Params, onSummary: OnSummaryFn) {
             case "npm":
               return "npx braintrust";
             case "pnpm":
-              return "pnpm dlx braintrust";
+              return "pnpm exec braintrust";
             default:
               throw new Error(
                 `Unsupported package manager: ${args.package_manager}`,
