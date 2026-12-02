@@ -34,10 +34,11 @@ jobs:
 
       - name: Install Dependencies
         id: install
+        working-directory: my_eval_dir
         run: pnpm install
 
       - name: Run Evals
-        uses: braintrustdata/eval-action@v1
+        uses: braintrustdata/eval-action@v2
         with:
           api_key: ${{ secrets.BRAINTRUST_API_KEY }}
           runtime: node

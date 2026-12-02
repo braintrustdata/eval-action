@@ -1,60 +1,110 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { Readable } from "node:stream";
+import { finished } from "node:stream/promises";
+import * as core from "@actions/core";
 import { expect, it, vi } from "vite-plus/test";
 
-import { runEval } from "./braintrust";
+import { evalPaths, readSummaries } from "./braintrust";
 
-vi.mock("@actions/core", () => ({
-  exportVariable: vi.fn(),
-  info: vi.fn(),
-}));
+vi.mock("@actions/core", () => ({ info: vi.fn() }));
 
-it("runs the nearest installed pnpm CLI from the configured eval directory", async () => {
-  const cwd = process.cwd();
-  const project = mkdtempSync(path.join(tmpdir(), "eval project "));
+it("discovers evals for the selected runtime in a mixed project", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "bt-eval-"));
   try {
-    const root = path.join(project, "app", "evals", "nested");
-    mkdirSync(root, { recursive: true });
-    writeFileSync(
-      path.join(root, "summary.json"),
-      '{"evaluatorName":"nested","errors":[]}',
-    );
-    const windows = process.platform === "win32";
-    const scripts = [
-      [project, windows ? "@exit /b 1" : "#!/bin/sh\nexit 1"],
-      [path.join(project, "app"), windows ? "@type %3" : '#!/bin/sh\ncat "$3"'],
-    ];
-    for (const [dir, script] of scripts) {
-      const bin = path.join(dir, "node_modules", ".bin");
-      mkdirSync(bin, { recursive: true });
-      writeFileSync(
-        path.join(bin, windows ? "braintrust.cmd" : "braintrust"),
-        script,
-        { mode: 0o755 },
-      );
+    await mkdir(path.join(root, "node_modules"));
+    for (const file of [
+      "node_modules/ignored.eval.ts",
+      "one.eval.tsx",
+      "eval_one.py",
+    ]) {
+      await writeFile(path.join(root, file), "");
     }
-
-    const onSummary = vi.fn();
-    await runEval(
-      {
-        runtime: "node",
-        package_manager: "pnpm",
-        root,
-        paths: "summary.json",
-        api_key: "",
-        use_proxy: false,
-        terminate_on_failure: false,
-        report_scores: [],
-        report_metrics: [],
-      },
-      onSummary,
-    );
-    expect(onSummary).toHaveBeenCalledWith([
-      { evaluatorName: "nested", errors: [] },
+    expect(await evalPaths({ root, paths: ".", runtime: "node" })).toEqual([
+      path.join(root, "one.eval.tsx"),
     ]);
+    expect(await evalPaths({ root, paths: ".", runtime: "python" })).toEqual([
+      path.join(root, "eval_one.py"),
+    ]);
+    expect(await evalPaths({ root, paths: ".", runtime: "go" })).toEqual([
+      root,
+    ]);
+    await mkdir(path.join(root, "with spaces"));
+    await writeFile(path.join(root, "with spaces/one.eval.ts"), "");
+    await writeFile(path.join(root, "with spaces/eval_nested.py"), "");
+    expect(
+      await evalPaths({
+        root,
+        paths: '"with *" one.eval.tsx',
+        runtime: "node",
+      }),
+    ).toEqual([
+      path.join(root, "with spaces/one.eval.ts"),
+      path.join(root, "one.eval.tsx"),
+    ]);
+    expect(
+      await evalPaths({
+        root,
+        paths: '"with spaces/*.eval.ts"\none.eval.tsx',
+        runtime: "node",
+      }),
+    ).toEqual([
+      path.join(root, "with spaces/one.eval.ts"),
+      path.join(root, "one.eval.tsx"),
+    ]);
+    if (process.platform !== "win32") {
+      expect(
+        await evalPaths({
+          root,
+          paths: "with\\ spaces/one.eval.ts",
+          runtime: "node",
+        }),
+      ).toEqual([path.join(root, "with spaces/one.eval.ts")]);
+    }
   } finally {
-    process.chdir(cwd);
-    rmSync(project, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true });
   }
 });
+
+// Captured with bt 0.34.0 eval --no-send-logs --jsonl.
+it.each([
+  ["node", "My Evaluation", "Exact match", 1],
+  ["python", "Say Hi Bot Python", "Levenshtein", 0.7777777777777778],
+  ["go", "food-classifier", "exact_match", 0.8],
+] as const)(
+  "reads %s JSONL alongside ordinary eval output",
+  async (runtime, name, score, value) => {
+    const fixture = await readFile(
+      new URL(`../test-fixtures/${runtime}.jsonl`, import.meta.url),
+      "utf8",
+    );
+    const stdout = Readable.from([
+      "ordinary log\n{invalid json\n{}",
+      "\n",
+      fixture.slice(0, 40),
+      fixture.slice(40),
+      '{"projectName":"p","experimentName":"minimal","scores":{"a":{"name":"a","score":1}}}',
+    ]);
+    const summary = vi.fn();
+    const log = vi.mocked(core.info).mockClear();
+    readSummaries(stdout, summary);
+    await finished(stdout);
+    expect(summary).toHaveBeenCalledTimes(2);
+    expect(summary.mock.calls[0][0]).toMatchObject({
+      experimentName: name,
+      experimentUrl: null,
+      scores: { [score]: { score: value, diff: null } },
+    });
+    expect(summary.mock.calls[1][0]).toEqual({
+      projectName: "p",
+      experimentName: "minimal",
+      scores: { a: { name: "a", score: 1 } },
+    });
+    expect(log.mock.calls.flat()).toEqual([
+      "ordinary log",
+      "{invalid json",
+      "{}",
+    ]);
+  },
+);
