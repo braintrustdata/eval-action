@@ -43,7 +43,7 @@
     "@actions/io": "^3.0.2",
     "shlex": "^3.0.1",
     "string-argv": "^0.4.0",
-    "zod": "^4.4.3"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^26.1.0",
