@@ -30,6 +30,7 @@ const paramsSchema = z
     root: z.string(),
     paths: z.string(),
     runtime: z.enum(["node", "python", "go"]),
+    bt_path: z.string().optional(),
     package_manager: z
       .enum(["", ...nodeManagers, ...pythonManagers, ...goManagers])
       .describe("The preferred package manager for the runtime selected")
@@ -74,6 +75,7 @@ async function main(): Promise<void> {
     root: core.getInput("root"),
     paths: core.getInput("paths"),
     runtime: core.getInput("runtime"),
+    bt_path: core.getInput("bt_path") || undefined,
     package_manager: core.getInput("package_manager"),
     use_proxy: core.getInput("use_proxy"),
     terminate_on_failure: core.getInput("terminate_on_failure") || undefined,

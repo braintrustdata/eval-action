@@ -31,6 +31,11 @@ inputs:
       pip or uv for python, or go for Go."
     required: false
     default: ""
+  bt_path:
+    description:
+      "Absolute path to a compatible bt executable. When omitted, the action
+      installs its pinned bt CLI."
+    required: false
   use_proxy:
     description:
       "Whether to use the Braintrust proxy (to cache LLM calls). Set to 'true'
