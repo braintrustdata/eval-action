@@ -1,9 +1,7 @@
-autoevals==0.3.0
-braintrust==0.26.0
+autoevals==0.6.1
+braintrust==0.55.2
 
 # Security minimums for the SDK's transitive dependencies.
-certifi>=2026.10.18
-GitPython>=3.2.1
 idna>=3.15
 requests>=2.33.0
 urllib3>=2.8.0

@@ -13,7 +13,7 @@ wheels = [
 
 [[package]]
 name = "autoevals"
-version = "0.3.0"
+version = "0.6.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "chevron" },
@@ -21,19 +21,19 @@ dependencies = [
     { name = "polyleven" },
     { name = "pyyaml" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/53/bd/cbb2d2d53e991341fa63355248ed32870e2e60686fe11c066613f0df3a3c/autoevals-0.3.0.tar.gz", hash = "sha256:8def35d33146f80f09d24fa11d446c44d0be9471cce2836de437d82e88c6538a", size = 66952, upload-time = "2026-06-09T17:29:51.944Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/34/22/f57a813781d718b33c5473c03a579d9646bc8a5102eef738f02c3171061a/autoevals-0.6.1.tar.gz", hash = "sha256:437f826b62ee23a7ef905452646421577c39b81fdf9ebfdb34dd024b452b2e4d", size = 72089, upload-time = "2026-12-08T16:30:29.609Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/99/7d/142140e894c67bd69c9dbde15b2e929b4495647b5907e73e87f28d0b82ed/autoevals-0.3.0-py3-none-any.whl", hash = "sha256:c2292ab059d4617ae706658c5df51969eb8c6435a65fc930c61abb918ac2eb2d", size = 73778, upload-time = "2026-06-09T17:29:50.278Z" },
+    { url = "https://files.pythonhosted.org/packages/89/7c/2bcc342c431af667f86642fea40c5c1a59939824f96ff19cb0069d195569/autoevals-0.6.1-py3-none-any.whl", hash = "sha256:b901fce6403951c10b90e953272c715fcdee6989cdeeeff6e8cdfb8a65896466", size = 81873, upload-time = "2026-12-08T16:30:28.188Z" },
 ]
 
 [[package]]
 name = "braintrust"
-version = "0.26.0"
+version = "0.55.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
+    { name = "certifi" },
     { name = "chevron" },
     { name = "exceptiongroup" },
-    { name = "gitpython" },
     { name = "jsonschema" },
     { name = "packaging" },
     { name = "python-slugify" },
@@ -43,9 +43,9 @@ dependencies = [
     { name = "typing-extensions" },
     { name = "wrapt" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/26/29/ea990d46e9756ef8bd606d33c98bb21fed40c3a4b1d74be3910845d82bb0/braintrust-0.26.0.tar.gz", hash = "sha256:91148838a0ff69733daa076d7dbbfddf75aec9432d47dc924c73d529b998d470", size = 684268, upload-time = "2026-06-30T18:03:00.849Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/60/1f/88dbe74d7d6e54cbf23de80e6a69a4a95fa59e4e053e2e66e1533ecdd91d/braintrust-0.55.2.tar.gz", hash = "sha256:4f74434f50df7d3d9035915167137e521dd8d34ed740070cce2370d8e93ceef8", size = 736625, upload-time = "2026-12-08T18:27:17.955Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/71/88/e8a894fd0e3875d9295edcae3f9af57117fa5387e7eff7a0e7dd94b476c0/braintrust-0.26.0-py3-none-any.whl", hash = "sha256:c4837282aeb7de28313598e21d66614de6a0d7ef1a5dcd1bde545ff59fa9c487", size = 797723, upload-time = "2026-06-30T18:02:58.716Z" },
+    { url = "https://files.pythonhosted.org/packages/97/b1/764db1adf552b7bd0b058325261b912f8ca46e733e4a7430b9e48c9e369c/braintrust-0.55.2-py3-none-any.whl", hash = "sha256:00a210aa11763ee33087d7fbc15d770aee4300337b72c5c698945ffae9b49168", size = 878183, upload-time = "2026-12-08T18:27:15.868Z" },
 ]
 
 [[package]]
@@ -123,30 +123,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/50/79/66800aadf48771f6b62f7eb014e352e5d06856655206165d775e675a02c9/exceptiongroup-1.3.1.tar.gz", hash = "sha256:8b412432c6055b0b7d14c310000ae93352ed6754f70fa8f7c34141f91c4e3219", size = 30371, upload-time = "2025-11-21T23:01:54.787Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/8a/0e/97c33bf5009bdbac74fd2beace167cab3f978feb69cc36f1ef79360d6c4e/exceptiongroup-1.3.1-py3-none-any.whl", hash = "sha256:a7a39a3bd276781e98394987d3a5701d0c4edffb633bb7a5144577f82c773598", size = 16740, upload-time = "2025-11-21T23:01:53.443Z" },
-]
-
-[[package]]
-name = "gitdb"
-version = "4.0.12"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "smmap" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/72/94/63b0fc47eb32792c7ba1fe1b694daec9a63620db1e313033d18140c2320a/gitdb-4.0.12.tar.gz", hash = "sha256:5ef71f855d191a3326fcfbc0d5da835f26b13fbcba60c32c21091c349ffdb571", size = 394684, upload-time = "2025-01-02T07:20:46.413Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/a0/61/5c78b91c3143ed5c14207f463aecfc8f9dbb5092fb2869baf37c273b2705/gitdb-4.0.12-py3-none-any.whl", hash = "sha256:67073e15955400952c6565cc3e707c554a4eea2e428946f7a4c162fab9bd9bcf", size = 62794, upload-time = "2025-01-02T07:20:43.624Z" },
-]
-
-[[package]]
-name = "gitpython"
-version = "3.2.1"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "gitdb" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/c0/ff/fee293f1ec3e1b64db6eb270e00964f29c086d769201474cedb8d1608930/gitpython-3.2.1.tar.gz", hash = "sha256:0f1229ec5c057bdabdeeda8bda4f17bda679ab33dbccc00f24e6a480553c8613", size = 241688, upload-time = "2026-10-14T12:20:20.589Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/6b/50/2a923c4dc02522ff9567f07c67ed1deca6d5fa9474f4708168b8088dfa37/gitpython-3.2.1-py3-none-any.whl", hash = "sha256:d66b0832aa8755c1a84892937282df0befb16c97e5a64aeebd68be9c5e323f53", size = 231548, upload-time = "2026-10-14T12:20:18.844Z" },
 ]
 
 [[package]]
@@ -353,15 +329,6 @@ wheels = [
 ]
 
 [[package]]
-name = "smmap"
-version = "5.0.3"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/1f/ea/49c993d6dfdd7338c9b1000a0f36817ed7ec84577ae2e52f890d1a4ff909/smmap-5.0.3.tar.gz", hash = "sha256:4d9debb8b99007ae47165abc08670bd74cb74b5227dda7f643eccc4e9eb5642c", size = 22506, upload-time = "2026-03-09T03:43:26.1Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/c1/d4/59e74daffcb57a07668852eeeb6035af9f32cbfd7a1d2511f17d2fe6a738/smmap-5.0.3-py3-none-any.whl", hash = "sha256:c106e05d5a61449cf6ba9a1e650227ecfb141590d2a98412103ff35d89fc7b2f", size = 24390, upload-time = "2026-03-09T03:43:24.361Z" },
-]
-
-[[package]]
 name = "sseclient-py"
 version = "1.9.0"
 source = { registry = "https://pypi.org/simple" }
@@ -380,8 +347,8 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "autoevals", specifier = ">=0.3.0" },
-    { name = "braintrust", specifier = ">=0.26.0" },
+    { name = "autoevals", specifier = ">=0.6.1" },
+    { name = "braintrust", specifier = ">=0.55.2" },
 ]
 
 [[package]]
