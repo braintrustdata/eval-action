@@ -37,6 +37,7 @@ const paramsSchema = z
       .default(""),
     use_proxy: booleanInput,
     terminate_on_failure: booleanInput.default(false),
+    fail_on_regression: booleanInput.default(false),
     report_scores: z.string().transform(parseReportNames),
     report_metrics: z.string().transform(parseReportNames),
   })
@@ -79,6 +80,7 @@ async function main(): Promise<void> {
     package_manager: core.getInput("package_manager"),
     use_proxy: core.getInput("use_proxy"),
     terminate_on_failure: core.getInput("terminate_on_failure") || undefined,
+    fail_on_regression: core.getInput("fail_on_regression") || undefined,
     report_scores: core.getInput("report_scores"),
     report_metrics: core.getInput("report_metrics"),
   });
@@ -88,30 +90,48 @@ async function main(): Promise<void> {
     );
   }
 
-  await upsertComment(`${TITLE}Evals in progress... ⌛`);
+  // Later updates edit this same comment, so its URL doesn't change.
+  const [commentUrl = ""] = await upsertComment(
+    `${TITLE}Evals in progress... ⌛`,
+  );
+  const summaries: ExperimentSummary[] = [];
+  let scoreRegressions = 0;
+  try {
+    await reportEval(args.data, summaries);
+  } finally {
+    scoreRegressions = setOutputs(summaries, commentUrl);
+  }
 
+  if (args.data.fail_on_regression && scoreRegressions > 0) {
+    throw new Error(
+      `Found ${scoreRegressions} score regression(s). Set fail_on_regression to false to allow regressions.`,
+    );
+  }
+}
+
+async function reportEval(params: Params, summaries: ExperimentSummary[]) {
   const reportFilters: ReportFilters = {
-    scores: args.data.report_scores,
-    metrics: args.data.report_metrics,
+    scores: params.report_scores,
+    metrics: params.report_metrics,
   };
+  const tables = () => summaries.map(s => formatSummary(s, reportFilters));
 
-  const tables: string[] = [];
   let update: Promise<void> | undefined;
   async function postLiveResults() {
     let count: number;
     do {
-      count = tables.length;
+      count = summaries.length;
       try {
-        await upsertComment(TITLE + tables.join("\n\n"));
+        await upsertComment(TITLE + tables().join("\n\n"));
       } catch (error) {
         core.warning(`Live comment update failed: ${error}`);
       }
-    } while (tables.length > count);
+    } while (summaries.length > count);
     update = undefined;
   }
   try {
-    await runEval(args.data, summary => {
-      tables.push(formatSummary(summary, reportFilters));
+    await runEval(params, summary => {
+      summaries.push(summary);
       update ??= postLiveResults();
     });
   } catch (error) {
@@ -121,20 +141,42 @@ async function main(): Promise<void> {
       TITLE +
         [
           `Evals failed. See the [workflow logs](${logs}) for details.`,
-          ...tables,
+          ...tables(),
         ].join("\n\n"),
     );
     throw error;
   }
   await update;
   const finalReport =
-    TITLE + (tables.join("\n\n") || "No experiments to report");
+    TITLE + (tables().join("\n\n") || "No experiments to report");
   try {
     await upsertComment(finalReport);
   } catch (error) {
     core.warning(`Final comment update failed, retrying: ${error}`);
     await upsertComment(finalReport);
   }
+}
+
+/** Sets the step outputs and returns the number of score regressions. */
+function setOutputs(summaries: ExperimentSummary[], commentUrl: string) {
+  // Count every result, not only the ones the report filters select.
+  const total = (results: { regressions?: number }[]) =>
+    results.reduce((sum, { regressions }) => sum + (regressions ?? 0), 0);
+  const scoreRegressions = total(
+    summaries.flatMap(s => Object.values(s.scores)),
+  );
+  core.setOutput("summaries", summaries);
+  core.setOutput(
+    "experiment_urls",
+    summaries.flatMap(s => s.experimentUrl || []),
+  );
+  core.setOutput("comment_url", commentUrl);
+  core.setOutput("score_regressions", scoreRegressions);
+  core.setOutput(
+    "metric_regressions",
+    total(summaries.flatMap(s => Object.values(s.metrics ?? {}))),
+  );
+  return scoreRegressions;
 }
 
 interface ReportFilters {
