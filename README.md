@@ -51,6 +51,7 @@ jobs:
 | `paths`                | No       | Paths or glob patterns, relative to `root`, containing evals to run. Separate paths with spaces or newlines. Defaults to `.`.                                         |
 | `package_manager`      | No       | `npm` or `pnpm` for Node; `pip` or `uv` for Python; `go` for Go. Leave empty to use the runtime's default.                                                            |
 | `bt_path`              | No       | Absolute path to a compatible `bt` executable, such as the `bt-path` output from `setup-bt`. Defaults to installing the action's pinned CLI.                          |
+| `bt_version`           | No       | Version of the `@braintrust/bt` CLI to install, such as `0.36.0` or `latest`. Defaults to the action's pinned version. Cannot be combined with `bt_path`.             |
 | `use_proxy`            | No       | Set to `true` to route LLM calls through the Braintrust proxy at `https://braintrustproxy.com/v1`, which caches repeated calls to speed up evals. Defaults to `true`. |
 | `terminate_on_failure` | No       | Set to `true` to stop the eval process when an error occurs. Defaults to `false`.                                                                                     |
 | `fail_on_regression`   | No       | Set to `true` to fail the step when any score regresses against its baseline. Metric regressions are ignored. Defaults to `false`.                                    |
@@ -185,6 +186,8 @@ the executable it verified.
 The action runs `bt eval --jsonl` from `root`. By default, it installs the
 standalone `@braintrust/bt@0.36.0` CLI in a temporary directory. The default
 install requires npm on `PATH`, or pnpm if you set `package_manager: pnpm`.
+Set `bt_version` to install a different CLI version, for example
+`bt_version: 0.37.0`, or `latest` to track the newest release.
 Set `bt_path` to use an existing executable and skip this CLI install. The
 executable must support the action's `bt eval --jsonl` invocation and the
 selected runtime. Install your project's eval dependencies before running the

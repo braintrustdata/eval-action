@@ -41,6 +41,11 @@ inputs:
       from braintrustdata/setup-bt. When omitted, the action installs its pinned
       bt CLI."
     required: false
+  bt_version:
+    description:
+      "Version of the @braintrust/bt CLI to install, such as 0.36.0 or latest.
+      Defaults to the action's pinned version. Cannot be combined with bt_path."
+    required: false
   use_proxy:
     description:
       "Whether to route LLM calls through the Braintrust proxy

@@ -43,17 +43,45 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-it("passes the bt_path input through to runEval", async () => {
-  const btPath = "C:\\Runner Tools\\bt.exe";
-  mockInputs({ bt_path: btPath });
+it.each([
+  [
+    { bt_path: "C:\\Runner Tools\\bt.exe" },
+    { bt_path: "C:\\Runner Tools\\bt.exe" },
+  ],
+  [{ bt_version: "0.37.1" }, { bt_version: "0.37.1" }],
+  [{ bt_version: "v0.37.1" }, { bt_version: "0.37.1" }],
+  [{ bt_version: "1.0.0-rc.1" }, { bt_version: "1.0.0-rc.1" }],
+  [{ bt_version: "latest" }, { bt_version: "latest" }],
+])("passes %j through to runEval", async (inputs, expected) => {
+  mockInputs(inputs);
 
   await run();
 
   expect(runEval).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({ bt_path: btPath }),
+    expect.objectContaining(expected),
     expect.any(Function),
   );
   expect(core.setFailed).not.toHaveBeenCalled();
+});
+
+const invalidVersion = "bt_version must be an exact CLI version";
+it.each([
+  [{ bt_version: "^0.36.0" }, invalidVersion],
+  [{ bt_version: "0.36" }, invalidVersion],
+  [{ bt_version: "next" }, invalidVersion],
+  [{ bt_version: "github:braintrustdata/bt" }, invalidVersion],
+  [{ bt_version: "file:../bt" }, invalidVersion],
+  [
+    { bt_path: "/usr/local/bin/bt", bt_version: "0.37.1" },
+    "Set either bt_path or bt_version, not both",
+  ],
+])("rejects %j", async (inputs, message) => {
+  mockInputs(inputs);
+
+  await run();
+
+  expect(runEval).not.toHaveBeenCalled();
+  expect(core.setFailed).toHaveBeenCalledWith(expect.stringContaining(message));
 });
 
 it("retains completed summaries when bt exits during a live comment update", async () => {
