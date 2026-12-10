@@ -8,6 +8,10 @@ const nodeManagers = ["npm", "pnpm"];
 const pythonManagers = ["pip", "uv"];
 const goManagers = ["go"];
 const booleanInput = z.stringbool({ truthy: ["true"], falsy: ["false"] });
+// An exact semver version, optionally v-prefixed, or latest (no ranges, other
+// tags, or npm specs such as git URLs and file paths).
+const btVersionPattern =
+  /^(?:latest|v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)$/;
 
 export function parseReportNames(value: string) {
   return [
@@ -31,6 +35,14 @@ const paramsSchema = z
     paths: z.string(),
     runtime: z.enum(["node", "python", "go"]),
     bt_path: z.string().optional(),
+    bt_version: z
+      .string()
+      .regex(
+        btVersionPattern,
+        "bt_version must be an exact CLI version, such as 0.36.0, or latest",
+      )
+      .transform(version => version.replace(/^v/, ""))
+      .optional(),
     package_manager: z
       .enum(["", ...nodeManagers, ...pythonManagers, ...goManagers])
       .describe("The preferred package manager for the runtime selected")
@@ -62,7 +74,11 @@ const paramsSchema = z
       message: "Package manager must match the selected runtime",
       path: ["package_manager"], // This will show the error on the package_manager field
     },
-  );
+  )
+  .refine(data => !(data.bt_path && data.bt_version), {
+    message: "Set either bt_path or bt_version, not both",
+    path: ["bt_version"],
+  });
 export type Params = z.infer<typeof paramsSchema>;
 
 const TITLE = "## Braintrust eval report\n";
@@ -78,6 +94,7 @@ async function main(): Promise<void> {
     paths: core.getInput("paths"),
     runtime: core.getInput("runtime"),
     bt_path: core.getInput("bt_path") || undefined,
+    bt_version: core.getInput("bt_version") || undefined,
     package_manager: core.getInput("package_manager"),
     use_proxy: core.getInput("use_proxy"),
     terminate_on_failure: core.getInput("terminate_on_failure") || undefined,

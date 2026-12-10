@@ -109,16 +109,18 @@ describe("runEval", () => {
   });
 
   it.each([
-    ["", "npm", ["install", "--no-audit", "--no-fund"]],
-    ["pnpm", "pnpm", ["add", "--ignore-workspace"]],
+    ["", undefined, "npm", ["install", "--no-audit", "--no-fund"], "0.36.0"],
+    ["pnpm", undefined, "pnpm", ["add", "--ignore-workspace"], "0.36.0"],
+    ["", "0.37.1", "npm", ["install", "--no-audit", "--no-fund"], "0.37.1"],
+    ["pnpm", "0.37.1", "pnpm", ["add", "--ignore-workspace"], "0.37.1"],
   ] as const)(
-    "installs the pinned CLI when bt_path is omitted (package_manager %j)",
-    async (package_manager, manager, installArgs) => {
-      await runEval({ ...args, package_manager }, vi.fn());
+    "installs the CLI when bt_path is omitted (package_manager %j, bt_version %j)",
+    async (package_manager, bt_version, manager, installArgs, version) => {
+      await runEval({ ...args, package_manager, bt_version }, vi.fn());
 
       expect(exec).toHaveBeenCalledExactlyOnceWith(
         manager,
-        [...installArgs, "@braintrust/bt@0.36.0"],
+        [...installArgs, `@braintrust/bt@${version}`],
         { cwd: expect.any(String) },
       );
       const cliDir = vi.mocked(exec).mock.calls[0][2]!.cwd!;

@@ -23,7 +23,7 @@ import { z } from "zod";
 
 import type { Params } from "./main";
 
-const cliPackage = "@braintrust/bt@0.36.0";
+const defaultBtVersion = "0.36.0";
 
 const comparison = z.object({
   name: z.string(),
@@ -151,6 +151,7 @@ export async function runEval(
     argv.push(...files);
 
     if (!btPath) {
+      const cliPackage = `@braintrust/bt@${args.bt_version || defaultBtVersion}`;
       // Install outside the checkout so the project's SDK cannot shadow bt.
       cliDir = await mkdtemp(
         path.join(process.env.RUNNER_TEMP || tmpdir(), "braintrust-bt-"),
