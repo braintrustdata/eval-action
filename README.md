@@ -125,7 +125,7 @@ the executable it verified.
 - uses: braintrustdata/setup-bt@<setup-bt-sha>
   id: bt
 
-- uses: braintrustdata/eval-action@<eval-action-sha>
+- uses: braintrustdata/eval-action@v3
   with:
     bt_path: ${{ steps.bt.outputs.bt-path }}
     api_key: ${{ secrets.BRAINTRUST_API_KEY }}
