@@ -1,51 +1,57 @@
-name: "Braintrust eval"
-description: "Automatically run evals on your AI project using Braintrust."
+name: "Braintrust Evals"
+description:
+  "Run Braintrust evals in CI and post score and metric changes as a pull
+  request comment."
 author: "braintrustdata"
 
-# Add your action's branding here. This will appear on the GitHub Marketplace.
 branding:
-  icon: "activity"
+  icon: "bar-chart-2"
   color: "blue"
 
-# Define your inputs here.
 inputs:
   api_key:
-    description: "Your Braintrust API key"
+    description:
+      "Your Braintrust API key. Pass it from a repository secret such as
+      secrets.BRAINTRUST_API_KEY."
+    required: true
+  runtime:
+    description: "The runtime to use for evals. Valid values: node, python, go."
     required: true
   root:
-    description: "Root directory from which to run evals"
+    description: "Root directory from which to run evals."
     required: false
     default: "."
   paths:
     description:
-      "Paths or globs relative to root. For Go, select one evalrunner main
-      package."
+      "Paths or globs, relative to root, containing evals to run. Separate paths
+      with spaces or newlines, and quote paths that contain spaces. For Go,
+      select one evalrunner main package."
     required: false
     default: "."
-  runtime:
-    description: "The runtime to use for evals. Valid values: node, python, go."
-    required: true
   package_manager:
     description:
       "The package manager to use for evals. Valid values: npm or pnpm for node,
-      pip or uv for python, or go for Go."
+      pip or uv for python, or go for Go. Leave empty to use the runtime's
+      default."
     required: false
     default: ""
   bt_path:
     description:
-      "Absolute path to a compatible bt executable. When omitted, the action
-      installs its pinned bt CLI."
+      "Absolute path to a compatible bt executable, such as the bt-path output
+      from braintrustdata/setup-bt. When omitted, the action installs its pinned
+      bt CLI."
     required: false
   use_proxy:
     description:
-      "Whether to use the Braintrust proxy (to cache LLM calls). Set to 'true'
-      or 'false'."
-    required: true
+      "Whether to route LLM calls through the Braintrust proxy
+      (https://braintrustproxy.com/v1), which caches repeated calls to speed up
+      evals. Set to 'true' or 'false'."
+    required: false
     default: "true"
   terminate_on_failure:
     description:
-      "Whether to terminate the evaluation process when an error occurs. Set to
-      'true' or 'false'."
+      "Whether to stop the eval process when an error occurs. Set to 'true' or
+      'false'."
     required: false
     default: "false"
   report_scores:
@@ -61,15 +67,17 @@ inputs:
     required: false
     default: ""
   github_token:
-    description: "Your GitHub token"
-    required: true
+    description: "GitHub token used to create or update the PR comment."
+    required: false
     default: ${{ github.token }}
   step_key:
     description:
-      "A unique key to identify this step. Do not change this unless you know
-      what you're doing."
-    required: true
-    default: ${{ github.workflow_ref }}-${{ github.action }}
+      "Identifies the PR comment this step creates and updates. Steps with the
+      same key share one comment. The default is unique per workflow, job, and
+      step; set a distinct value for each matrix leg to keep their comments
+      separate."
+    required: false
+    default: ${{ github.workflow_ref }}-${{ github.job }}-${{ github.action }}
 
 runs:
   using: node24
