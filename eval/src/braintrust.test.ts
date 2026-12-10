@@ -1,14 +1,194 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { EventEmitter } from "node:events";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { finished } from "node:stream/promises";
 import * as core from "@actions/core";
-import { expect, it, vi } from "vite-plus/test";
+import { exec } from "@actions/exec";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
-import { evalPaths, readSummaries } from "./braintrust";
+import { evalPaths, readSummaries, runEval } from "./braintrust";
+import type { Params } from "./main";
 
-vi.mock("@actions/core", () => ({ info: vi.fn() }));
+vi.mock("@actions/core", () => ({ exportVariable: vi.fn(), info: vi.fn() }));
+vi.mock("@actions/exec", () => ({ exec: vi.fn() }));
+vi.mock("node:child_process", () => ({ spawn: vi.fn() }));
+
+describe("runEval", () => {
+  let root: string;
+  let runnerTemp: string;
+  let btPath: string;
+  let args: Params;
+  let nodeEvalArgs: string[];
+
+  function mockProcess(launchError?: Error) {
+    vi.mocked(spawn).mockImplementation(() => {
+      const child = Object.assign(new EventEmitter(), {
+        stdout: Readable.from([]),
+        stderr: Readable.from([]),
+      });
+      queueMicrotask(() => {
+        if (launchError) child.emit("error", launchError);
+        else child.emit("close", 0, null);
+      });
+      return child as ReturnType<typeof spawn>;
+    });
+  }
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    root = await realpath(await mkdtemp(path.join(tmpdir(), "bt-eval-")));
+    runnerTemp = path.join(root, "runner temp");
+    btPath = path.join(root, "CLI with spaces", "bt.exe");
+    await mkdir(runnerTemp);
+    await mkdir(path.dirname(btPath));
+    await writeFile(btPath, "", { mode: 0o755 });
+    const nodeEvalFile = path.join(root, "one with spaces.eval.ts");
+    await writeFile(nodeEvalFile, "");
+    await writeFile(path.join(root, "eval_one.py"), "");
+    vi.stubEnv("RUNNER_TEMP", runnerTemp);
+    vi.mocked(exec).mockResolvedValue(0);
+    mockProcess();
+    args = {
+      api_key: "test-key",
+      root,
+      paths: ".",
+      runtime: "node",
+      package_manager: "",
+      use_proxy: false,
+      terminate_on_failure: true,
+      report_scores: [],
+      report_metrics: [],
+    };
+    nodeEvalArgs = [
+      "eval",
+      "--language",
+      "js",
+      "--jsonl",
+      "--no-input",
+      "--terminate-on-failure",
+      nodeEvalFile,
+    ];
+  });
+
+  afterEach(async () => {
+    vi.unstubAllEnvs();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  it("runs the supplied executable directly without a package install", async () => {
+    await runEval(
+      { ...args, bt_path: btPath, package_manager: "pnpm" },
+      vi.fn(),
+    );
+
+    expect(exec).not.toHaveBeenCalled();
+    expect(spawn).toHaveBeenCalledExactlyOnceWith(
+      btPath,
+      nodeEvalArgs,
+      expect.objectContaining({ cwd: root }),
+    );
+    expect(await readdir(runnerTemp)).toEqual([]);
+  });
+
+  it.each([
+    ["", "npm", ["install", "--no-audit", "--no-fund"]],
+    ["pnpm", "pnpm", ["add", "--ignore-workspace"]],
+  ] as const)(
+    "installs the pinned CLI when bt_path is omitted (package_manager %j)",
+    async (package_manager, manager, installArgs) => {
+      await runEval({ ...args, package_manager }, vi.fn());
+
+      expect(exec).toHaveBeenCalledExactlyOnceWith(
+        manager,
+        [...installArgs, "@braintrust/bt@0.36.0"],
+        { cwd: expect.any(String) },
+      );
+      const cliDir = vi.mocked(exec).mock.calls[0][2]!.cwd!;
+      expect(path.dirname(cliDir)).toBe(runnerTemp);
+      expect(spawn).toHaveBeenCalledExactlyOnceWith(
+        process.execPath,
+        [
+          path.join(cliDir, "node_modules/@braintrust/bt/bin/bt"),
+          ...nodeEvalArgs,
+        ],
+        expect.objectContaining({ cwd: root }),
+      );
+      expect(await readdir(runnerTemp)).toEqual([]);
+    },
+  );
+
+  it("wraps the supplied executable with uv run -- for Python", async () => {
+    await runEval(
+      {
+        ...args,
+        bt_path: btPath,
+        runtime: "python",
+        package_manager: "uv",
+        terminate_on_failure: false,
+      },
+      vi.fn(),
+    );
+
+    expect(exec).not.toHaveBeenCalled();
+    expect(spawn).toHaveBeenCalledExactlyOnceWith(
+      "uv",
+      [
+        "run",
+        "--",
+        btPath,
+        "eval",
+        "--language",
+        "python",
+        "--jsonl",
+        "--no-input",
+        path.join(root, "eval_one.py"),
+      ],
+      expect.objectContaining({ cwd: root }),
+    );
+  });
+
+  it("rejects invalid paths without launching or installing bt", async () => {
+    await expect(runEval({ ...args, bt_path: "bt" }, vi.fn())).rejects.toThrow(
+      "bt_path must be an absolute path",
+    );
+    for (const invalidPath of [path.join(root, "missing"), root]) {
+      await expect(
+        runEval({ ...args, bt_path: invalidPath }, vi.fn()),
+      ).rejects.toThrow(`Invalid bt_path ${JSON.stringify(invalidPath)}`);
+    }
+    expect(exec).not.toHaveBeenCalled();
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it("reports a launch error for the supplied executable without installing bt", async () => {
+    mockProcess(new Error("spawn ENOENT"));
+
+    await expect(
+      runEval({ ...args, bt_path: btPath }, vi.fn()),
+    ).rejects.toThrow(
+      `Could not launch bt_path ${JSON.stringify(btPath)}. Check that bt can run on this runner. spawn ENOENT`,
+    );
+    expect(exec).not.toHaveBeenCalled();
+  });
+});
 
 it("discovers evals for the selected runtime in a mixed project", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "bt-eval-"));

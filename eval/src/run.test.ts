@@ -13,6 +13,23 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
+it("passes the bt_path input through to runEval", async () => {
+  const inputs: Record<string, string> = {
+    runtime: "node",
+    use_proxy: "false",
+    bt_path: "C:\\Runner Tools\\bt.exe",
+  };
+  vi.mocked(core.getInput).mockImplementation(key => inputs[key] ?? "");
+
+  await run();
+
+  expect(runEval).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ bt_path: inputs.bt_path }),
+    expect.any(Function),
+  );
+  expect(core.setFailed).not.toHaveBeenCalled();
+});
+
 it("retains completed summaries when bt exits during a live comment update", async () => {
   vi.stubEnv("GITHUB_SERVER_URL", "https://github.example.com");
   vi.stubEnv("GITHUB_REPOSITORY", "org/repo");

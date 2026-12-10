@@ -2,8 +2,17 @@ import * as core from "@actions/core";
 import { exec } from "@actions/exec";
 import { which } from "@actions/io";
 import { spawn } from "node:child_process";
-import { statSync } from "node:fs";
-import { glob, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { once } from "node:events";
+import { constants, statSync } from "node:fs";
+import {
+  access,
+  glob,
+  mkdtemp,
+  realpath,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Readable } from "node:stream";
@@ -14,7 +23,7 @@ import { z } from "zod";
 
 import type { Params } from "./main";
 
-const cliPackage = "@braintrust/bt@0.34.0";
+const cliPackage = "@braintrust/bt@0.36.0";
 
 const comparison = z.object({
   name: z.string(),
@@ -68,7 +77,7 @@ export async function evalPaths({
       files.add(absolute);
       continue;
     }
-    // bt 0.34 discovers all languages in directories even with --language.
+    // Pass only eval files for the selected runtime to the CLI.
     const patterns =
       runtime === "node"
         ? ["**/*.eval.{js,jsx,ts,tsx,cjs,mjs}"]
@@ -107,40 +116,59 @@ export function readSummaries(
   });
 }
 
+async function validateBtPath(btPath: string) {
+  if (!path.isAbsolute(btPath)) {
+    throw new Error(
+      `bt_path must be an absolute path to a bt executable. Received ${JSON.stringify(btPath)}.`,
+    );
+  }
+  try {
+    if (!(await stat(btPath)).isFile()) {
+      throw new Error("Expected a regular file.");
+    }
+    await access(btPath, constants.X_OK);
+  } catch (error) {
+    throw new Error(
+      `Invalid bt_path ${JSON.stringify(btPath)}. Supply the path to an executable bt file on this runner. ${error}`,
+      { cause: error },
+    );
+  }
+}
+
 export async function runEval(
   args: Params,
   onSummary: (summary: ExperimentSummary) => void,
 ) {
+  const btPath = args.bt_path;
+  if (btPath) await validateBtPath(btPath);
   const root = await realpath(args.root);
   const files = await evalPaths({ ...args, root });
-  const cliDir = await mkdtemp(
-    path.join(process.env.RUNNER_TEMP || tmpdir(), "braintrust-bt-"),
-  );
+  let cliDir: string | undefined;
   try {
-    // Install outside the checkout so the project's SDK cannot shadow bt.
-    await writeFile(path.join(cliDir, "package.json"), '{"private":true}');
-    if (args.package_manager === "pnpm") {
-      await exec("pnpm", ["add", "--ignore-workspace", cliPackage], {
-        cwd: cliDir,
-      });
-    } else {
-      await exec("npm", ["install", "--no-audit", "--no-fund", cliPackage], {
-        cwd: cliDir,
-      });
-    }
-
     const language = args.runtime === "node" ? "js" : args.runtime;
-    const argv = [
-      path.join(cliDir, "node_modules/@braintrust/bt/bin/bt"),
-      "eval",
-      "--language",
-      language,
-      "--jsonl",
-      "--no-input",
-    ];
+    const argv = ["eval", "--language", language, "--jsonl", "--no-input"];
     if (args.terminate_on_failure) argv.push("--terminate-on-failure");
     argv.push(...files);
 
+    if (!btPath) {
+      // Install outside the checkout so the project's SDK cannot shadow bt.
+      cliDir = await mkdtemp(
+        path.join(process.env.RUNNER_TEMP || tmpdir(), "braintrust-bt-"),
+      );
+      await writeFile(path.join(cliDir, "package.json"), '{"private":true}');
+      if (args.package_manager === "pnpm") {
+        await exec("pnpm", ["add", "--ignore-workspace", cliPackage], {
+          cwd: cliDir,
+        });
+      } else {
+        await exec("npm", ["install", "--no-audit", "--no-fund", cliPackage], {
+          cwd: cliDir,
+        });
+      }
+      argv.unshift(path.join(cliDir, "node_modules/@braintrust/bt/bin/bt"));
+    }
+
+    const executable = btPath || process.execPath;
     const uv = args.package_manager === "uv";
     core.exportVariable("BRAINTRUST_API_KEY", args.api_key);
     if (!process.env.OPENAI_API_KEY)
@@ -160,8 +188,8 @@ export async function runEval(
     }
     core.info(`Running bt eval for ${files.length} ${language} path(s)`);
     const child = spawn(
-      uv ? "uv" : process.execPath,
-      uv ? ["run", "--", process.execPath, ...argv] : argv,
+      uv ? "uv" : executable,
+      uv ? ["run", "--", executable, ...argv] : argv,
       {
         cwd: root,
         env,
@@ -172,17 +200,24 @@ export async function runEval(
     createInterface({ input: child.stderr }).on("line", line =>
       core.info(line),
     );
-    await new Promise<void>((resolve, reject) => {
-      child.once("error", reject);
-      child.once("close", (code, signal) => {
-        if (code === 0) resolve();
-        else
-          reject(
-            new Error(`bt eval failed (${signal ?? `exit code ${code}`})`),
-          );
-      });
+    const [code, signal] = await once(child, "close").catch((error: Error) => {
+      if (!btPath) throw error;
+      const launcher = uv ? " with uv" : "";
+      const checks = uv ? "uv is on PATH and " : "";
+      throw new Error(
+        `Could not launch bt_path ${JSON.stringify(btPath)}${launcher}. Check that ${checks}bt can run on this runner. ${error.message}`,
+        { cause: error },
+      );
     });
+    if (code !== 0) {
+      const details = btPath
+        ? ` for bt_path ${JSON.stringify(btPath)}. See the workflow logs for details.`
+        : "";
+      throw new Error(
+        `bt eval failed (${signal ?? `exit code ${code}`})${details}`,
+      );
+    }
   } finally {
-    await rm(cliDir, { recursive: true, force: true });
+    if (cliDir) await rm(cliDir, { recursive: true, force: true });
   }
 }
