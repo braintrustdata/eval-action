@@ -40,6 +40,7 @@ const paramsSchema = z
     fail_on_regression: booleanInput.default(false),
     report_scores: z.string().transform(parseReportNames),
     report_metrics: z.string().transform(parseReportNames),
+    comment: booleanInput.default(true),
   })
   .refine(
     data => {
@@ -83,6 +84,7 @@ async function main(): Promise<void> {
     fail_on_regression: core.getInput("fail_on_regression") || undefined,
     report_scores: core.getInput("report_scores"),
     report_metrics: core.getInput("report_metrics"),
+    comment: core.getInput("comment") || undefined,
   });
   if (!args.success) {
     throw new Error(
@@ -90,14 +92,13 @@ async function main(): Promise<void> {
     );
   }
 
+  const comment: Upsert = args.data.comment ? upsertComment : async () => [];
   // Later updates edit this same comment, so its URL doesn't change.
-  const [commentUrl = ""] = await upsertComment(
-    `${TITLE}Evals in progress... ⌛`,
-  );
+  const [commentUrl = ""] = await comment(`${TITLE}Evals in progress... ⌛`);
   const summaries: ExperimentSummary[] = [];
   let scoreRegressions = 0;
   try {
-    await reportEval(args.data, summaries);
+    await reportEval(args.data, summaries, comment);
   } finally {
     scoreRegressions = setOutputs(summaries, commentUrl);
   }
@@ -109,7 +110,13 @@ async function main(): Promise<void> {
   }
 }
 
-async function reportEval(params: Params, summaries: ExperimentSummary[]) {
+type Upsert = (text: string) => Promise<string[]>;
+
+async function reportEval(
+  params: Params,
+  summaries: ExperimentSummary[],
+  upsertComment: Upsert,
+) {
   const reportFilters: ReportFilters = {
     scores: params.report_scores,
     metrics: params.report_metrics,
@@ -132,6 +139,7 @@ async function reportEval(params: Params, summaries: ExperimentSummary[]) {
   try {
     await runEval(params, summary => {
       summaries.push(summary);
+      core.info(formatSummary(summary, reportFilters));
       update ??= postLiveResults();
     });
   } catch (error) {
