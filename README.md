@@ -124,7 +124,7 @@ eval dependencies before running the action.
 - **Node:** Install `braintrust` and your TypeScript runner (for example,
   `tsx`) in the eval project. The CLI uses the project's runner to load evals.
 - **Python:** Install a compatible Braintrust SDK in the eval environment
-  (the examples use `braintrust==0.26.0`). For pip, activate the environment
+  (the examples use `braintrust==0.55.2`). For pip, activate the environment
   or put its Python interpreter on `PATH`. Set `package_manager: uv` to run
   the CLI inside `uv run`.
 - **Go:** Set `paths` to one Go main package that registers evals with

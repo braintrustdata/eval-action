@@ -4,4 +4,4 @@ version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.14"
-dependencies = ["autoevals>=0.3.0", "braintrust>=0.26.0"]
+dependencies = ["autoevals>=0.6.1", "braintrust>=0.55.2"]
