@@ -56,6 +56,7 @@ jobs:
 | `fail_on_regression`   | No       | Set to `true` to fail the step when any score regresses against its baseline. Metric regressions are ignored. Defaults to `false`.                                    |
 | `report_scores`        | No       | Comma- or newline-separated score names to include in the PR comment. Defaults to all available scores.                                                               |
 | `report_metrics`       | No       | Comma- or newline-separated metric names to include in the PR comment. Defaults to all available metrics.                                                             |
+| `comment`              | No       | Set to `false` to skip the PR comment. The report is still written to the workflow logs, and the step still fails if evals fail. Defaults to `true`.                  |
 | `github_token`         | No       | GitHub token used to create or update the PR comment. Defaults to `${{ github.token }}`.                                                                              |
 | `step_key`             | No       | Identifies the PR comment this step creates and updates. Defaults to a key unique per workflow, job, and step. See [Multiple eval steps](#multiple-eval-steps).       |
 
@@ -65,7 +66,7 @@ jobs:
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | `summaries`          | JSON array of the experiment summaries reported by `bt eval`, with every score and metric. `report_*` filters don't apply. |
 | `experiment_urls`    | JSON array of the Braintrust experiment URLs.                                                                              |
-| `comment_url`        | URL of the PR comment (the first PR's, if the commit is in several). Empty when the run has no associated pull request.    |
+| `comment_url`        | URL of the PR comment (the first PR's, if the commit is in several). Empty when there's no associated pull request or `comment` is `false`. |
 | `score_regressions`  | Total score regressions across all experiments.                                                                            |
 | `metric_regressions` | Total metric regressions across all experiments.                                                                           |
 
@@ -204,6 +205,20 @@ action.
 In the `paths` input, separate paths with spaces or newlines. Quote paths that
 contain spaces. If the CLI exits with an error, the step fails and the PR
 comment includes completed summaries and a link to the workflow logs.
+
+Set `comment: false` to run evals without a PR comment, for example on pushes to
+the default branch or when the token can't write comments. The action then
+doesn't call the GitHub API, so it doesn't need the `pull-requests: write`
+permission. Each experiment's report is written to the workflow logs either
+way, and the outputs and `fail_on_regression` work the same:
+
+```yaml
+- uses: braintrustdata/eval-action@v3
+  with:
+    api_key: ${{ secrets.BRAINTRUST_API_KEY }}
+    runtime: node
+    comment: ${{ github.event_name == 'pull_request' }}
+```
 
 The action creates or updates a single PR comment with a Braintrust link and a
 result table with score and metric sections. To show only selected results, set

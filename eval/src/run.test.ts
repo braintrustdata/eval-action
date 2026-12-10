@@ -6,6 +6,7 @@ import { run } from "./main";
 
 vi.mock("@actions/core", () => ({
   getInput: vi.fn(),
+  info: vi.fn(),
   setFailed: vi.fn(),
   setOutput: vi.fn(),
   warning: vi.fn(),
@@ -182,4 +183,46 @@ it("passes regressions by default", async () => {
   await run();
 
   expect(core.setFailed).not.toHaveBeenCalled();
+});
+
+it("logs reports and sets outputs without commenting when comment is false", async () => {
+  mockInputs({ comment: "false" });
+  vi.mocked(runEval).mockImplementation(async (_args, onSummary) => {
+    onSummary(regressed);
+  });
+
+  await run();
+
+  expect(upsertComment).not.toHaveBeenCalled();
+  expect(core.info).toHaveBeenCalledWith(
+    expect.stringContaining("project (regressed)"),
+  );
+  expect(outputs()).toMatchObject({ comment_url: "", score_regressions: 2 });
+  expect(core.setFailed).not.toHaveBeenCalled();
+});
+
+it("fails the step without commenting when comment is false", async () => {
+  mockInputs({ comment: "false" });
+  vi.mocked(runEval).mockRejectedValue(
+    new Error("bt eval failed (exit code 1)"),
+  );
+
+  await run();
+
+  expect(upsertComment).not.toHaveBeenCalled();
+  expect(core.setFailed).toHaveBeenCalledWith(
+    "Error: bt eval failed (exit code 1)",
+  );
+});
+
+it("rejects boolean inputs other than true or false", async () => {
+  mockInputs({ comment: "no" });
+
+  await run();
+
+  expect(runEval).not.toHaveBeenCalled();
+  expect(upsertComment).not.toHaveBeenCalled();
+  expect(core.setFailed).toHaveBeenCalledWith(
+    expect.stringContaining("Invalid arguments"),
+  );
 });

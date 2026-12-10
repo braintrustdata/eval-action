@@ -73,6 +73,12 @@ inputs:
       comment. By default, all metrics are included."
     required: false
     default: ""
+  comment:
+    description:
+      "Whether to create or update a PR comment with the eval report. Set to
+      'true' or 'false'. The report is always written to the workflow logs."
+    required: false
+    default: "true"
   github_token:
     description: "GitHub token used to create or update the PR comment."
     required: false
@@ -97,7 +103,7 @@ outputs:
     description:
       "The URL of the PR comment. When the commit belongs to several pull
       requests, the URL of the first one's comment. Empty when the run has no
-      associated pull request."
+      associated pull request or comment is 'false'."
   score_regressions:
     description: "The total number of score regressions across all experiments."
   metric_regressions:
