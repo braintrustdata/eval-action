@@ -18,12 +18,12 @@ jobs:
     steps:
       - name: Checkout
         id: checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Set up Python
-        uses: actions/setup-python@v4
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12" # Replace with your Python version
 
@@ -35,7 +35,7 @@ jobs:
           pip install -r requirements.txt
 
       - name: Run Evals
-        uses: braintrustdata/eval-action@v2
+        uses: braintrustdata/eval-action@v3
         with:
           api_key: ${{ secrets.BRAINTRUST_API_KEY }}
           runtime: python

@@ -1,0 +1,162 @@
+# Drafts the next GitHub release from the head of main.
+#
+# Run it from the Actions tab and pick the semver bump. The workflow computes
+# the next vX.Y.Z tag, checks that CI passed on the commit, and creates a draft
+# release with generated notes. Review or edit the notes, then publish the
+# draft. Publishing creates the tag, and update-major-tag.yml moves vN.
+#
+# If the README or examples don't reference the major being released (for
+# example, on a major bump), the workflow opens a PR that updates them and
+# stops. Merge the PR, then run the workflow again.
+#
+# The release stays a draft on purpose: a release published with GITHUB_TOKEN
+# does not trigger other workflows, so update-major-tag.yml would not run.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Semver bump from the latest stable release"
+        required: true
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+
+permissions:
+  contents: write
+  actions: read
+  pull-requests: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  draft-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Require main
+        if: ${{ github.ref != 'refs/heads/main' }}
+        run: |
+          echo "Releases must be drafted from main, not $GITHUB_REF" >&2
+          exit 1
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Compute next version
+        id: version
+        env:
+          BUMP: ${{ inputs.bump }}
+        shell: bash
+        run: |
+          semver='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          prev=$(git tag -l 'v*' --sort=-v:refname | grep -E "$semver" | head -n 1 || true)
+          if [[ -z "$prev" ]]; then
+            echo "No stable vX.Y.Z tag found" >&2
+            exit 1
+          fi
+          [[ "$prev" =~ $semver ]]
+          major="${BASH_REMATCH[1]}" minor="${BASH_REMATCH[2]}" patch="${BASH_REMATCH[3]}"
+          case "$BUMP" in
+            major) next="v$((major + 1)).0.0" ;;
+            minor) next="v$major.$((minor + 1)).0" ;;
+            patch) next="v$major.$minor.$((patch + 1))" ;;
+          esac
+
+          if [[ "$(git rev-parse "$prev^{commit}")" == "$GITHUB_SHA" ]]; then
+            echo "main is already released as $prev" >&2
+            exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/$next" >/dev/null; then
+            echo "Tag $next already exists" >&2
+            exit 1
+          fi
+
+          echo "prev=$prev" >> "$GITHUB_OUTPUT"
+          echo "next=$next" >> "$GITHUB_OUTPUT"
+
+      # Users copy the README and examples, so they must reference the major
+      # being released. If they don't, open a PR that fixes them and stop.
+      # Merge that PR (adding any migration notes), then run this again.
+      - name: Check docs reference the released major
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEXT: ${{ steps.version.outputs.next }}
+        shell: bash
+        run: |
+          major="${NEXT%%.*}"
+          ref_pattern='braintrustdata/eval-action@[^[:space:]"'\''`]+'
+          refs=$(grep -rnoE "$ref_pattern" README.md examples/ || true)
+          if [[ -z "$refs" ]]; then
+            echo "No braintrustdata/eval-action@ references found in README.md or examples/" >&2
+            exit 1
+          fi
+          stale=$(grep -v "@$major\$" <<<"$refs" || true)
+          if [[ -z "$stale" ]]; then
+            exit 0
+          fi
+          echo "Docs must use braintrustdata/eval-action@$major to release $NEXT. Found:" >&2
+          echo "$stale" >&2
+
+          branch="docs/eval-action-$major"
+          # Reuse an open PR as-is so a rerun can't clobber edits made on it.
+          pr=$(gh pr list --head "$branch" --state open --json url --jq '.[0].url // empty')
+          if [[ -z "$pr" ]]; then
+            cut -d: -f1 <<<"$stale" | sort -u | xargs sed -i -E "s#$ref_pattern#braintrustdata/eval-action@$major#g"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git switch -c "$branch"
+            git commit -am "docs: use braintrustdata/eval-action@$major"
+            git push --force origin "$branch"
+            pr=$(gh pr create --base main --head "$branch" \
+              --title "docs: use braintrustdata/eval-action@$major" \
+              --body "Opened by the Release workflow so the README and examples reference \`@$major\` before $NEXT is released. Add any migration notes here, merge, then run the Release workflow again. CI doesn't run on PRs opened by GITHUB_TOKEN; the push to main after merging runs it.")
+          fi
+          echo "Docs PR: $pr. Merge it, then run Release again." >&2
+          echo "Docs are out of date: merge $pr, then run Release again." >> "$GITHUB_STEP_SUMMARY"
+          exit 1
+
+      - name: Check CI passed on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          for workflow in ci.yml check-dist.yml; do
+            result=$(gh run list --workflow "$workflow" --commit "$GITHUB_SHA" \
+              --event push --limit 1 --json status,conclusion \
+              --jq '.[0] | "\(.status)/\(.conclusion)"')
+            if [[ "$result" != "completed/success" ]]; then
+              echo "$workflow has not passed on $GITHUB_SHA (got: ${result:-no run})" >&2
+              exit 1
+            fi
+          done
+
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREV: ${{ steps.version.outputs.prev }}
+          NEXT: ${{ steps.version.outputs.next }}
+        shell: bash
+        run: |
+          # Drafts do not create tags, so check for an existing draft by name.
+          existing=$(gh release list --json tagName,isDraft \
+            --jq "[.[] | select(.isDraft and .tagName == \"$NEXT\")] | length")
+          if [[ "$existing" != "0" ]]; then
+            echo "A draft release for $NEXT already exists" >&2
+            exit 1
+          fi
+
+          url=$(gh release create "$NEXT" \
+            --draft \
+            --target "$GITHUB_SHA" \
+            --title "$NEXT" \
+            --generate-notes \
+            --notes-start-tag "$PREV")
+          echo "Drafted [$NEXT]($url) from $PREV. Review the notes, then publish it." >> "$GITHUB_STEP_SUMMARY"

@@ -18,23 +18,23 @@ jobs:
     steps:
       - name: Checkout
         id: checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Setup Node.js
         id: setup-node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Install Dependencies
         id: install
         working-directory: my_eval_dir
-        run: npm install
+        run: npm ci
 
       - name: Run Evals
-        uses: braintrustdata/eval-action@v2
+        uses: braintrustdata/eval-action@v3
         with:
           api_key: ${{ secrets.BRAINTRUST_API_KEY }}
           runtime: node

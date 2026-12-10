@@ -20,18 +20,18 @@ jobs:
   eval:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
 
       - run: npm ci
 
       - name: Run evals
-        uses: braintrustdata/eval-action@v2
+        uses: braintrustdata/eval-action@v3
         with:
           api_key: ${{ secrets.BRAINTRUST_API_KEY }}
           runtime: node
@@ -80,17 +80,17 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6
         with:
           version: 10
 
@@ -99,7 +99,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Run evals
-        uses: braintrustdata/eval-action@v2
+        uses: braintrustdata/eval-action@v3
         with:
           api_key: ${{ secrets.BRAINTRUST_API_KEY }}
           runtime: node
@@ -164,7 +164,7 @@ result table with score and metric sections. To show only selected results, set
 `report_scores` and `report_metrics` to their exact names:
 
 ```yaml
-- uses: braintrustdata/eval-action@v2
+- uses: braintrustdata/eval-action@v3
   with:
     api_key: ${{ secrets.BRAINTRUST_API_KEY }}
     runtime: node
