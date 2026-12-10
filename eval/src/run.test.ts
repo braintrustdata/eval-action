@@ -1,12 +1,41 @@
-import { afterEach, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import * as core from "@actions/core";
-import { runEval } from "./braintrust";
+import { type ExperimentSummary, runEval } from "./braintrust";
 import { upsertComment } from "./comment";
 import { run } from "./main";
 
-vi.mock("@actions/core", () => ({ getInput: vi.fn(), setFailed: vi.fn() }));
+vi.mock("@actions/core", () => ({
+  getInput: vi.fn(),
+  setFailed: vi.fn(),
+  setOutput: vi.fn(),
+  warning: vi.fn(),
+}));
 vi.mock("./braintrust", () => ({ runEval: vi.fn() }));
 vi.mock("./comment", () => ({ upsertComment: vi.fn() }));
+
+const regressed: ExperimentSummary = {
+  projectName: "project",
+  experimentName: "regressed",
+  experimentUrl: "https://example.com/regressed",
+  scores: { Accuracy: { name: "Accuracy", score: 0.5, regressions: 2 } },
+  metrics: {
+    Duration: { name: "Duration", metric: 1, unit: "s", regressions: 3 },
+  },
+};
+
+function mockInputs(inputs: Record<string, string>) {
+  vi.mocked(core.getInput).mockImplementation(
+    key => ({ runtime: "node", use_proxy: "false", ...inputs })[key] ?? "",
+  );
+}
+
+function outputs() {
+  return Object.fromEntries(vi.mocked(core.setOutput).mock.calls);
+}
+
+beforeEach(() => {
+  vi.mocked(upsertComment).mockResolvedValue([]);
+});
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -14,17 +43,13 @@ afterEach(() => {
 });
 
 it("passes the bt_path input through to runEval", async () => {
-  const inputs: Record<string, string> = {
-    runtime: "node",
-    use_proxy: "false",
-    bt_path: "C:\\Runner Tools\\bt.exe",
-  };
-  vi.mocked(core.getInput).mockImplementation(key => inputs[key] ?? "");
+  const btPath = "C:\\Runner Tools\\bt.exe";
+  mockInputs({ bt_path: btPath });
 
   await run();
 
   expect(runEval).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({ bt_path: inputs.bt_path }),
+    expect.objectContaining({ bt_path: btPath }),
     expect.any(Function),
   );
   expect(core.setFailed).not.toHaveBeenCalled();
@@ -34,19 +59,15 @@ it("retains completed summaries when bt exits during a live comment update", asy
   vi.stubEnv("GITHUB_SERVER_URL", "https://github.example.com");
   vi.stubEnv("GITHUB_REPOSITORY", "org/repo");
   vi.stubEnv("GITHUB_RUN_ID", "42");
-  const inputs: Record<string, string> = {
-    runtime: "node",
-    use_proxy: "false",
-  };
-  vi.mocked(core.getInput).mockImplementation(key => inputs[key] ?? "");
+  mockInputs({});
   let finishUpdate!: () => void;
   const liveComment = new Promise<void>(resolve => {
     finishUpdate = resolve;
   });
   vi.mocked(upsertComment)
-    .mockResolvedValueOnce()
-    .mockReturnValueOnce(liveComment)
-    .mockResolvedValue(undefined);
+    .mockResolvedValueOnce([])
+    .mockReturnValueOnce(liveComment.then(() => []))
+    .mockResolvedValue([]);
   let finishEval!: () => void;
   const pendingEval = new Promise<void>(resolve => {
     finishEval = resolve;
@@ -77,4 +98,88 @@ it("retains completed summaries when bt exits during a live comment update", asy
   expect(core.setFailed).toHaveBeenCalledWith(
     "Error: bt eval failed (exit code 1)",
   );
+});
+
+it("sets outputs for later steps", async () => {
+  mockInputs({});
+  vi.mocked(upsertComment).mockResolvedValue([
+    "https://github.com/org/repo/pull/1#issuecomment-1",
+  ]);
+  vi.mocked(runEval).mockImplementation(async (_args, onSummary) => {
+    onSummary(regressed);
+    onSummary({ projectName: "project", experimentName: "clean", scores: {} });
+  });
+
+  await run();
+
+  expect(outputs()).toEqual({
+    summaries: [
+      regressed,
+      { projectName: "project", experimentName: "clean", scores: {} },
+    ],
+    experiment_urls: ["https://example.com/regressed"],
+    comment_url: "https://github.com/org/repo/pull/1#issuecomment-1",
+    score_regressions: 2,
+    metric_regressions: 3,
+  });
+  expect(core.setFailed).not.toHaveBeenCalled();
+});
+
+it("sets outputs for completed summaries when bt fails", async () => {
+  mockInputs({});
+  vi.mocked(runEval).mockImplementation(async (_args, onSummary) => {
+    onSummary(regressed);
+    throw new Error("bt eval failed (exit code 1)");
+  });
+
+  await run();
+
+  expect(outputs()).toMatchObject({
+    experiment_urls: ["https://example.com/regressed"],
+    comment_url: "",
+    score_regressions: 2,
+  });
+  expect(core.setFailed).toHaveBeenCalledWith(
+    "Error: bt eval failed (exit code 1)",
+  );
+});
+
+it("fails on score regressions after reporting when fail_on_regression is set", async () => {
+  mockInputs({ fail_on_regression: "true" });
+  vi.mocked(runEval).mockImplementation(async (_args, onSummary) => {
+    onSummary(regressed);
+  });
+
+  await run();
+
+  expect(vi.mocked(upsertComment).mock.lastCall?.[0]).toContain(
+    "project (regressed)",
+  );
+  expect(outputs()).toMatchObject({ score_regressions: 2 });
+  expect(core.setFailed).toHaveBeenCalledWith(
+    expect.stringContaining("Found 2 score regression(s)"),
+  );
+});
+
+it("ignores metric regressions when fail_on_regression is set", async () => {
+  mockInputs({ fail_on_regression: "true" });
+  vi.mocked(runEval).mockImplementation(async (_args, onSummary) => {
+    onSummary({ ...regressed, scores: {} });
+  });
+
+  await run();
+
+  expect(outputs()).toMatchObject({ metric_regressions: 3 });
+  expect(core.setFailed).not.toHaveBeenCalled();
+});
+
+it("passes regressions by default", async () => {
+  mockInputs({});
+  vi.mocked(runEval).mockImplementation(async (_args, onSummary) => {
+    onSummary(regressed);
+  });
+
+  await run();
+
+  expect(core.setFailed).not.toHaveBeenCalled();
 });

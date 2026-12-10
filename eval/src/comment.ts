@@ -11,31 +11,32 @@ type PullRequest = {
   issue_number: number;
 };
 
-export async function upsertComment(text: string) {
+/** Creates or updates the comment on each associated PR and returns their URLs. */
+export async function upsertComment(text: string): Promise<string[]> {
   const githubToken = core.getInput("github_token");
   const octokit = github.getOctokit(githubToken);
 
   const prs = await inferPullRequestsFromContext(octokit);
 
-  await Promise.all(prs.map(pr => createOrUpdateComment(octokit, pr, text)));
+  return Promise.all(prs.map(pr => createOrUpdateComment(octokit, pr, text)));
 }
 
 const createOrUpdateComment = async (
   octokit: Octokit,
   pullRequest: PullRequest,
   body: string,
-) => {
+): Promise<string> => {
   const stepKey = core.getInput("step_key", { required: true });
   const commentKey = `<!-- braintrust_bot_comment ${stepKey} -->`;
   const comment = await findComment(octokit, pullRequest, commentKey);
   if (!comment) {
-    await octokit.rest.issues.createComment({
+    const { data: created } = await octokit.rest.issues.createComment({
       owner: pullRequest.owner,
       repo: pullRequest.repo,
       issue_number: pullRequest.issue_number,
       body: `${body}\n${commentKey}`,
     });
-    return;
+    return created.html_url;
   }
 
   const { data: updated } = await octokit.rest.issues.updateComment({
@@ -45,6 +46,7 @@ const createOrUpdateComment = async (
     body: `${body}\n${commentKey}`,
   });
   core.info(`Updated the comment ${updated.html_url}`);
+  return updated.html_url;
 };
 
 type Comment = {

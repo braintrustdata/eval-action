@@ -54,6 +54,13 @@ inputs:
       'false'."
     required: false
     default: "false"
+  fail_on_regression:
+    description:
+      "Whether to fail the step when any score regresses against the baseline
+      experiment. Set to 'true' or 'false'. Metric regressions do not fail the
+      step."
+    required: false
+    default: "false"
   report_scores:
     description:
       "A comma- or newline-separated list of score names to include in the PR
@@ -78,6 +85,24 @@ inputs:
       separate."
     required: false
     default: ${{ github.workflow_ref }}-${{ github.job }}-${{ github.action }}
+
+outputs:
+  summaries:
+    description:
+      "A JSON array of the experiment summaries that bt eval reported, including
+      every score and metric."
+  experiment_urls:
+    description: "A JSON array of the Braintrust experiment URLs."
+  comment_url:
+    description:
+      "The URL of the PR comment. When the commit belongs to several pull
+      requests, the URL of the first one's comment. Empty when the run has no
+      associated pull request."
+  score_regressions:
+    description: "The total number of score regressions across all experiments."
+  metric_regressions:
+    description:
+      "The total number of metric regressions across all experiments."
 
 runs:
   using: node24

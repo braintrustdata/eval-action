@@ -53,10 +53,55 @@ jobs:
 | `bt_path`              | No       | Absolute path to a compatible `bt` executable, such as the `bt-path` output from `setup-bt`. Defaults to installing the action's pinned CLI.                          |
 | `use_proxy`            | No       | Set to `true` to route LLM calls through the Braintrust proxy at `https://braintrustproxy.com/v1`, which caches repeated calls to speed up evals. Defaults to `true`. |
 | `terminate_on_failure` | No       | Set to `true` to stop the eval process when an error occurs. Defaults to `false`.                                                                                     |
+| `fail_on_regression`   | No       | Set to `true` to fail the step when any score regresses against its baseline. Metric regressions are ignored. Defaults to `false`.                                    |
 | `report_scores`        | No       | Comma- or newline-separated score names to include in the PR comment. Defaults to all available scores.                                                               |
 | `report_metrics`       | No       | Comma- or newline-separated metric names to include in the PR comment. Defaults to all available metrics.                                                             |
 | `github_token`         | No       | GitHub token used to create or update the PR comment. Defaults to `${{ github.token }}`.                                                                              |
 | `step_key`             | No       | Identifies the PR comment this step creates and updates. Defaults to a key unique per workflow, job, and step. See [Multiple eval steps](#multiple-eval-steps).       |
+
+## Outputs
+
+| Output               | Description                                                                                                                |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `summaries`          | JSON array of the experiment summaries reported by `bt eval`, with every score and metric. `report_*` filters don't apply. |
+| `experiment_urls`    | JSON array of the Braintrust experiment URLs.                                                                              |
+| `comment_url`        | URL of the PR comment (the first PR's, if the commit is in several). Empty when the run has no associated pull request.    |
+| `score_regressions`  | Total score regressions across all experiments.                                                                            |
+| `metric_regressions` | Total metric regressions across all experiments.                                                                           |
+
+The action sets outputs even when `bt eval` fails, using the experiments that
+finished. A regression is a test case whose score or metric got worse than in
+the baseline experiment.
+
+## Gate on regressions
+
+Set `fail_on_regression: true` to fail the step when any score regresses. The
+action still posts the full PR comment and sets its outputs first.
+
+For other gates, use the outputs in a later step. This example allows up to
+five score regressions, and fails if Accuracy drops more than 5 percentage
+points in any experiment:
+
+```yaml
+- name: Run evals
+  id: evals
+  uses: braintrustdata/eval-action@v3
+  with:
+    api_key: ${{ secrets.BRAINTRUST_API_KEY }}
+    runtime: node
+
+- name: Check regressions
+  env:
+    SUMMARIES: ${{ steps.evals.outputs.summaries }}
+    SCORE_REGRESSIONS: ${{ steps.evals.outputs.score_regressions }}
+  run: |
+    if [ "$SCORE_REGRESSIONS" -gt 5 ]; then
+      echo "::error::$SCORE_REGRESSIONS score regressions"
+      exit 1
+    fi
+    echo "$SUMMARIES" |
+      jq -e 'all(.[]; (.scores.Accuracy.diff // 0) >= -0.05)'
+```
 
 ## Full example
 
