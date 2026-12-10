@@ -43,19 +43,20 @@ jobs:
 
 ## Inputs
 
-| Input                  | Required | Description                                                                                                                                                 |
-| ---------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `api_key`              | Yes      | Your [Braintrust API key](https://www.braintrust.dev/app/settings/api-keys).                                                                                |
-| `runtime`              | Yes      | The runtime to use: `node`, `python`, or `go`.                                                                                                              |
-| `root`                 | No       | Root directory containing your evals. Defaults to `.`.                                                                                                      |
-| `paths`                | No       | Paths or glob patterns, relative to `root`, containing evals to run. Defaults to `.`.                                                                       |
-| `package_manager`      | No       | `npm` or `pnpm` for Node; `pip` or `uv` for Python; `go` for Go. Can be omitted for the default package manager.                                            |
-| `bt_path`              | No       | Absolute path to a compatible `bt` executable, such as the `bt-path` output from `setup-bt`. Defaults to installing the action's pinned CLI.               |
-| `use_proxy`            | No       | Set to `true` to use the Braintrust proxy at `https://braintrustproxy.com/v1`, which can cache repetitive LLM calls and speed up evals. Defaults to `true`. |
-| `terminate_on_failure` | No       | Set to `true` to stop the eval process when an error occurs. Defaults to `false`.                                                     |
-| `report_scores`        | No       | Comma- or newline-separated score names to include in the PR comment. Defaults to all available scores.                                                     |
-| `report_metrics`       | No       | Comma- or newline-separated metric names to include in the PR comment. Defaults to all available metrics.                                                  |
-| `github_token`         | No       | GitHub token used to create or update PR comments. Defaults to `${{ github.token }}`.                                                                       |
+| Input                  | Required | Description                                                                                                                                                           |
+| ---------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `api_key`              | Yes      | Your [Braintrust API key](https://www.braintrust.dev/app/settings/api-keys). Pass it from a repository secret.                                                        |
+| `runtime`              | Yes      | The runtime to use: `node`, `python`, or `go`.                                                                                                                        |
+| `root`                 | No       | Root directory from which to run evals. Defaults to `.`.                                                                                                              |
+| `paths`                | No       | Paths or glob patterns, relative to `root`, containing evals to run. Separate paths with spaces or newlines. Defaults to `.`.                                         |
+| `package_manager`      | No       | `npm` or `pnpm` for Node; `pip` or `uv` for Python; `go` for Go. Leave empty to use the runtime's default.                                                            |
+| `bt_path`              | No       | Absolute path to a compatible `bt` executable, such as the `bt-path` output from `setup-bt`. Defaults to installing the action's pinned CLI.                          |
+| `use_proxy`            | No       | Set to `true` to route LLM calls through the Braintrust proxy at `https://braintrustproxy.com/v1`, which caches repeated calls to speed up evals. Defaults to `true`. |
+| `terminate_on_failure` | No       | Set to `true` to stop the eval process when an error occurs. Defaults to `false`.                                                                                     |
+| `report_scores`        | No       | Comma- or newline-separated score names to include in the PR comment. Defaults to all available scores.                                                               |
+| `report_metrics`       | No       | Comma- or newline-separated metric names to include in the PR comment. Defaults to all available metrics.                                                             |
+| `github_token`         | No       | GitHub token used to create or update the PR comment. Defaults to `${{ github.token }}`.                                                                              |
+| `step_key`             | No       | Identifies the PR comment this step creates and updates. Defaults to a key unique per workflow, job, and step. See [Multiple eval steps](#multiple-eval-steps).       |
 
 ## Full example
 
@@ -188,3 +189,27 @@ are included. For example:
 | Levenshtein     | 83% (+3pp) |         8 🟢 |        4 🔴 |
 | **Metrics**     |            |              |             |
 | Duration        | 1s (0s)    |        16 🟢 |        1 🔴 |
+
+## Multiple eval steps
+
+Each eval step creates and updates its own PR comment, identified by
+`step_key`. The default key combines the workflow, job, and step, so separate
+steps and separate jobs get separate comments.
+
+Matrix legs share a job and step, so they share the default key and overwrite
+each other's comment. Set `step_key` per leg to keep them separate:
+
+```yaml
+strategy:
+  matrix:
+    runtime: [node, python]
+steps:
+  - uses: braintrustdata/eval-action@v3
+    with:
+      api_key: ${{ secrets.BRAINTRUST_API_KEY }}
+      runtime: ${{ matrix.runtime }}
+      step_key: evals-${{ matrix.runtime }}
+```
+
+Steps that use the same `step_key` share one comment, and the step that
+finishes last determines its contents.
