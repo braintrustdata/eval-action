@@ -35,6 +35,15 @@ const summarySchema = z.object({
   projectName: z.string(),
   experimentName: z.string(),
   experimentUrl: z.string().nullish(),
+  // Older CLIs omit this field. Keep the legacy summary usable even if a
+  // future CLI reports an unfamiliar comparison status.
+  comparison: z
+    .looseObject({
+      status: z.enum(["success", "skipped"]),
+      reason: z.string().optional().catch(undefined),
+    })
+    .optional()
+    .catch(undefined),
   scores: z.record(z.string(), comparison.extend({ score: z.number() })),
   metrics: z
     .record(

@@ -75,14 +75,25 @@ The action sets outputs even when `bt eval` fails, using the experiments that
 finished. A regression is a test case whose score or metric got worse than in
 the baseline experiment.
 
+When `bt eval` emits a structured comparison with status `"success"` or
+`"skipped"`, the action includes it in the corresponding `summaries` entry.
+A skipped comparison can also include `comparison.reason`, which appears in
+the report. Older CLI versions can omit `comparison`.
+
 ## Gate on regressions
 
 Set `fail_on_regression: true` to fail the step when any score regresses. The
 action still posts the full PR comment and sets its outputs first.
 
+A zero regression count only means no regressions were reported. A skipped
+comparison or a missing `comparison` field leaves coverage unconfirmed. If a
+gate requires an observed baseline comparison, require at least one summary,
+check that each expected summary has `comparison.status == "success"`, and
+check for a reported diff on each score or metric the gate uses.
+
 For other gates, use the outputs in a later step. This example allows up to
 five score regressions, and fails if Accuracy drops more than 5 percentage
-points in any experiment:
+points in any experiment that reports an Accuracy diff:
 
 ```yaml
 - name: Run evals

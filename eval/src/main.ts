@@ -224,6 +224,17 @@ export function formatSummary(
   const text = summary.experimentUrl
     ? `**[${label}](${summary.experimentUrl})**`
     : `**${label}**`;
+  const sections = [text];
+  if (summary.comparison?.status === "skipped") {
+    // Keep CLI-provided text on one line and render it literally in Markdown.
+    const reason = summary.comparison.reason
+      ?.replace(/\s+/g, " ")
+      .trim()
+      .replace(/[!-/:-@[-`{-~]/g, char => `&#${char.charCodeAt(0)};`);
+    sections.push(
+      reason ? `Comparison skipped. ${reason}` : "Comparison skipped.",
+    );
+  }
   const reportScores = reportFilters.scores ?? [];
   const reportMetrics = reportFilters.metrics ?? [];
 
@@ -270,7 +281,8 @@ export function formatSummary(
     });
 
   const table = formatResultsTable(scoreRows, metricRows);
-  return table ? `${text}\n\n${table}` : text;
+  if (table) sections.push(table);
+  return sections.join("\n\n");
 }
 
 function formatResultsTable(scoreRows: ReportRow[], metricRows: ReportRow[]) {

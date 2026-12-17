@@ -101,7 +101,7 @@ outputs:
   summaries:
     description:
       "A JSON array of the experiment summaries that bt eval reported, including
-      every score and metric."
+      every score and metric and the comparison status when available."
   experiment_urls:
     description: "A JSON array of the Braintrust experiment URLs."
   comment_url:
