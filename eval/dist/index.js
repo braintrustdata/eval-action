@@ -246,6 +246,7 @@ table { width: 100%; min-width: 32rem; border-collapse: collapse; text-align: le
 th, td { padding: .6rem 1rem; border-top: 1px solid var(--border); }
 thead th { color: var(--secondary); font-size: .8rem; font-weight: 550; }
 tbody th { width: 34%; overflow-wrap: anywhere; font-weight: 550; }
+.group-heading { background: var(--muted); color: var(--secondary); font-size: .8rem; font-weight: 650; }
 td:nth-child(n+3), thead th:nth-child(n+3) { text-align: right; }
 .value { font-weight: 650; }
 .delta { margin-left: .35rem; color: var(--secondary); font-size: .85rem; }
@@ -327,29 +328,32 @@ for (const details of document.querySelectorAll(".copy-table")) {
 }
 <\/script>`:``}
 </body>
-</html>`}function Bp(e){let t=Gp(e.experimentUrl),n=Vp(`Scores`,e.scoreRows),r=Vp(`Metrics`,e.metricRows);return`<article>
+</html>`}function Bp(e){let t=Gp(e.experimentUrl);return`<article>
 <header>
 <div><p class="project">${Kp(e.projectName)}</p><h2>${Kp(e.experimentName)}</h2></div>
 ${t?`<a href="${t}" target="_blank" rel="noopener noreferrer">View in Braintrust ↗</a>`:``}
 </header>
-${n||r?n+r:`<p class="empty">No scores or metrics to display.</p>`}
-</article>`}function Vp(e,t){if(!t.length)return``;let n=[Rp,...t.map(e=>[e.name,[e.avg,e.delta].filter(Boolean).join(` `),e.improvements?.toString()??`—`,e.regressions?.toString()??`—`])].map(e=>e.map(e=>e.replace(/[\t\r\n]+/g,` `)).join(`	`)).join(`
-`);return`<div class="table-toolbar"><span>${e}</span>
+${Vp(e)}
+</article>`}function Vp({scoreRows:e,metricRows:t}){let n=[{title:`Scores`,rows:e},{title:`Metrics`,rows:t}].filter(e=>e.rows.length);return n.length?`<div class="table-toolbar"><span>Results</span>
 <details class="copy-table">
-<summary title="Copy ${e.toLowerCase()} table"><span>Copy table</span></summary>
+<summary><span>Copy table</span></summary>
 <span class="copy-status" role="status"></span>
-<label>Copy this text<textarea rows="5" readonly>${Kp(n)}</textarea></label>
+<label>Copy this text<textarea rows="5" readonly>${Kp([Rp,...n.flatMap(({title:e,rows:t})=>[[e,``,``,``],...t.map(e=>[e.name,[e.avg,e.delta].filter(Boolean).join(` `),e.improvements?.toString()??`—`,e.regressions?.toString()??`—`])])].map(e=>e.map(e=>e.replace(/[\t\r\n]+/g,` `)).join(`	`)).join(`
+`))}</textarea></label>
 </details></div>
-<div class="scroll" role="region" aria-label="${e}" tabindex="0"><table aria-label="${e}">
+<div class="scroll" role="region" aria-label="Results" tabindex="0"><table aria-label="Results">
 <thead><tr>${Rp.map(e=>`<th scope="col">${e}</th>`).join(``)}</tr></thead>
-<tbody>${t.map(e=>`<tr>
+${n.map(({title:e,rows:t})=>`<tbody>
+<tr><th class="group-heading" scope="rowgroup" colspan="${Rp.length}">${e}</th></tr>
+${t.map(e=>`<tr>
 <th scope="row">${Kp(e.name)}</th>
 <td><span class="value">${Kp(e.avg)}</span>${e.delta?`<span class="delta">${Kp(e.delta)}</span>`:``}${Wp(e)}</td>
 <td>${Hp(e.improvements,`good`)}</td>
 <td>${Hp(e.regressions,`bad`)}</td>
 </tr>`).join(`
-`)}</tbody>
-</table></div>`}function Hp(e,t){return e?`<span class="count ${t}">${e}</span>`:e===0?`0`:`—`}function Up(e){return e!==void 0&&e>=0&&e<=100}function Wp({scorePercent:e,baselinePercent:t}){if(!Up(e))return``;let n=Up(t)?t.toFixed(1):void 0,r=n?`Current score ${e.toFixed(1)}%, baseline score ${n}%`:`Current score ${e.toFixed(1)}%`;return`<div class="track" role="img" aria-label="${r}" title="${r}"><span class="fill" style="width:${e.toFixed(1)}%"></span>${n?`<span class="marker" style="left:${n}%"></span>`:``}</div>`}function Gp(e){if(e)try{let t=new URL(e);if(t.protocol===`https:`||t.protocol===`http:`)return Kp(t.href)}catch{return}}function Kp(e){return e.replaceAll(`&`,`&amp;`).replaceAll(`<`,`&lt;`).replaceAll(`>`,`&gt;`).replaceAll(`"`,`&quot;`).replaceAll(`'`,`&#39;`)}const qp=[`npm`,`pnpm`],Jp=[`pip`,`uv`],Yp=[`go`],Xp=jp({truthy:[`true`],falsy:[`false`]}),Zp=/^(?:latest|v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)$/;function Qp(e){return[...new Set(e.split(/[\n,]/).map(e=>e.trim()).filter(Boolean))]}function $p(e){return e.charAt(0).toUpperCase()+e.slice(1)}const em=Qf({api_key:mf(),root:mf(),paths:mf(),runtime:op([`node`,`python`,`go`]),bt_path:mf().optional(),bt_version:mf().regex(Zp,`bt_version must be an exact CLI version, such as 0.36.0, or latest`).transform(e=>e.replace(/^v/,``)).optional(),package_manager:op([``,...qp,...Jp,...Yp]).describe(`The preferred package manager for the runtime selected`).default(``),use_proxy:Xp,terminate_on_failure:Xp.default(!1),fail_on_regression:Xp.default(!1),report_scores:mf().transform(Qp),report_metrics:mf().transform(Qp),comment:Xp.default(!0),pr_artifact:Xp.default(!1)}).refine(e=>e.package_manager===``?!0:e.runtime===`node`?qp.includes(e.package_manager):e.runtime===`python`?Jp.includes(e.package_manager):e.runtime===`go`&&Yp.includes(e.package_manager),{message:`Package manager must match the selected runtime`,path:[`package_manager`]}).refine(e=>!(e.bt_path&&e.bt_version),{message:`Set either bt_path or bt_version, not both`,path:[`bt_version`]}),tm=`## Braintrust eval report
+`)}</tbody>`).join(`
+`)}
+</table></div>`:`<p class="empty">No scores or metrics to display.</p>`}function Hp(e,t){return e?`<span class="count ${t}">${e}</span>`:e===0?`0`:`—`}function Up(e){return e!==void 0&&e>=0&&e<=100}function Wp({scorePercent:e,baselinePercent:t}){if(!Up(e))return``;let n=Up(t)?t.toFixed(1):void 0,r=n?`Current score ${e.toFixed(1)}%, baseline score ${n}%`:`Current score ${e.toFixed(1)}%`;return`<div class="track" role="img" aria-label="${r}" title="${r}"><span class="fill" style="width:${e.toFixed(1)}%"></span>${n?`<span class="marker" style="left:${n}%"></span>`:``}</div>`}function Gp(e){if(e)try{let t=new URL(e);if(t.protocol===`https:`||t.protocol===`http:`)return Kp(t.href)}catch{return}}function Kp(e){return e.replaceAll(`&`,`&amp;`).replaceAll(`<`,`&lt;`).replaceAll(`>`,`&gt;`).replaceAll(`"`,`&quot;`).replaceAll(`'`,`&#39;`)}const qp=[`npm`,`pnpm`],Jp=[`pip`,`uv`],Yp=[`go`],Xp=jp({truthy:[`true`],falsy:[`false`]}),Zp=/^(?:latest|v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)$/;function Qp(e){return[...new Set(e.split(/[\n,]/).map(e=>e.trim()).filter(Boolean))]}function $p(e){return e.charAt(0).toUpperCase()+e.slice(1)}const em=Qf({api_key:mf(),root:mf(),paths:mf(),runtime:op([`node`,`python`,`go`]),bt_path:mf().optional(),bt_version:mf().regex(Zp,`bt_version must be an exact CLI version, such as 0.36.0, or latest`).transform(e=>e.replace(/^v/,``)).optional(),package_manager:op([``,...qp,...Jp,...Yp]).describe(`The preferred package manager for the runtime selected`).default(``),use_proxy:Xp,terminate_on_failure:Xp.default(!1),fail_on_regression:Xp.default(!1),report_scores:mf().transform(Qp),report_metrics:mf().transform(Qp),comment:Xp.default(!0),pr_artifact:Xp.default(!1)}).refine(e=>e.package_manager===``?!0:e.runtime===`node`?qp.includes(e.package_manager):e.runtime===`python`?Jp.includes(e.package_manager):e.runtime===`go`&&Yp.includes(e.package_manager),{message:`Package manager must match the selected runtime`,path:[`package_manager`]}).refine(e=>!(e.bt_path&&e.bt_version),{message:`Set either bt_path or bt_version, not both`,path:[`bt_version`]}),tm=`## Braintrust eval report
 `;async function nm(){let e=em.safeParse({api_key:Nn(`api_key`),root:Nn(`root`),paths:Nn(`paths`),runtime:Nn(`runtime`),bt_path:Nn(`bt_path`)||void 0,bt_version:Nn(`bt_version`)||void 0,package_manager:Nn(`package_manager`),use_proxy:Nn(`use_proxy`),terminate_on_failure:Nn(`terminate_on_failure`)||void 0,fail_on_regression:Nn(`fail_on_regression`)||void 0,report_scores:Nn(`report_scores`),report_metrics:Nn(`report_metrics`),comment:Nn(`comment`)||void 0,pr_artifact:Nn(`pr_artifact`)||void 0});if(!e.success)throw Error(`Invalid arguments: ${e.error.issues.map(e=>e.message).join(`
 `)}`);let t=e.data.comment?Ki:async()=>[],[n=``]=await t(`${tm}Evals in progress... ⌛`),r=[],i=0;try{await rm(e.data,r,t)}finally{i=am(r,n)}if(e.data.fail_on_regression&&i>0)throw Error(`Found ${i} score regression(s). Set fail_on_regression to false to allow regressions.`)}async function rm(e,t,n){let r={scores:e.report_scores,metrics:e.report_metrics},i=()=>t.map(e=>om(e,r)),a=e.pr_artifact?await qi(e.root):void 0;async function o(n,i){if(process.env.GITHUB_STEP_SUMMARY)try{await $t.addRaw(n,!0).write()}catch(e){Rn(`Job summary could not be written: ${e}`)}if(e.pr_artifact)try{let e=await Ji(zp(t.map(e=>({...e,...sm(e,r)})),a,i),a);if(e.size){let r=im(t);return t=>{let a=e.get(t);return a?[`## Braintrust evals`,i?`Evals failed. See the [workflow logs](${i}) for details.`:``,`[View full eval report](${a})`,r?`**Experiments in Braintrust**\n\n${r}`:``].filter(Boolean).join(`
 

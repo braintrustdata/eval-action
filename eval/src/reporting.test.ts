@@ -184,13 +184,18 @@ it("writes job summaries and publishes opt-in PR artifacts through the REST API"
     );
     expect(html).toContain("&lt;script&gt;example&lt;/script&gt;");
     expect(html).not.toContain("<script>example</script>");
-    expect(html.match(/<span>Copy table<\/span>/g)).toHaveLength(2);
-    expect(html).toContain(
-      "Name\tAverage\tImproved\tRegressed\nAccuracy\t100% (+15pp)\t3\t—",
-    );
-    expect(html).toContain(
-      "Name\tAverage\tImproved\tRegressed\nDuration\t2s\t—\t—",
-    );
+    expect(html.match(/<span>Copy table<\/span>/g)).toHaveLength(1);
+    const copyText = html.match(
+      /<textarea rows="5" readonly>([\s\S]*?)<\/textarea>/,
+    )?.[1];
+    expect(copyText?.split("\n")).toEqual([
+      "Name\tAverage\tImproved\tRegressed",
+      "Scores\t\t\t",
+      "Accuracy\t100% (+15pp)\t3\t—",
+      "&lt;script&gt;example&lt;/script&gt;\t70%\t—\t1",
+      "Metrics\t\t\t",
+      "Duration\t2s\t—\t—",
+    ]);
     expect(html).not.toContain("Latency");
     expect(html).toContain('href="https://example.com/experiment"');
 

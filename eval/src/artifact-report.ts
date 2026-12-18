@@ -90,6 +90,7 @@ table { width: 100%; min-width: 32rem; border-collapse: collapse; text-align: le
 th, td { padding: .6rem 1rem; border-top: 1px solid var(--border); }
 thead th { color: var(--secondary); font-size: .8rem; font-weight: 550; }
 tbody th { width: 34%; overflow-wrap: anywhere; font-weight: 550; }
+.group-heading { background: var(--muted); color: var(--secondary); font-size: .8rem; font-weight: 650; }
 td:nth-child(n+3), thead th:nth-child(n+3) { text-align: right; }
 .value { font-weight: 650; }
 .delta { margin-left: .35rem; color: var(--secondary); font-size: .85rem; }
@@ -213,48 +214,61 @@ ${rows.length ? `<script>${copyScript}</script>` : ""}
 
 function renderExperiment(experiment: ExperimentReport) {
   const url = safeLink(experiment.experimentUrl);
-  const scores = renderTable("Scores", experiment.scoreRows);
-  const metrics = renderTable("Metrics", experiment.metricRows);
   return `<article>
 <header>
 <div><p class="project">${escapeHtml(experiment.projectName)}</p><h2>${escapeHtml(experiment.experimentName)}</h2></div>
 ${url ? `<a href="${url}" target="_blank" rel="noopener noreferrer">View in Braintrust ↗</a>` : ""}
 </header>
-${scores || metrics ? scores + metrics : '<p class="empty">No scores or metrics to display.</p>'}
+${renderTable(experiment)}
 </article>`;
 }
 
-function renderTable(label: string, rows: ReportRow[]) {
-  if (!rows.length) return "";
+function renderTable({ scoreRows, metricRows }: ExperimentReport) {
+  const sections = [
+    { title: "Scores", rows: scoreRows },
+    { title: "Metrics", rows: metricRows },
+  ].filter(section => section.rows.length);
+  if (!sections.length)
+    return '<p class="empty">No scores or metrics to display.</p>';
+
   const copyText = [
     columns,
-    ...rows.map(row => [
-      row.name,
-      [row.avg, row.delta].filter(Boolean).join(" "),
-      row.improvements?.toString() ?? "—",
-      row.regressions?.toString() ?? "—",
+    ...sections.flatMap(({ title, rows }) => [
+      [title, "", "", ""],
+      ...rows.map(row => [
+        row.name,
+        [row.avg, row.delta].filter(Boolean).join(" "),
+        row.improvements?.toString() ?? "—",
+        row.regressions?.toString() ?? "—",
+      ]),
     ]),
   ]
     .map(cells => cells.map(cell => cell.replace(/[\t\r\n]+/g, " ")).join("\t"))
     .join("\n");
-  return `<div class="table-toolbar"><span>${label}</span>
+  return `<div class="table-toolbar"><span>Results</span>
 <details class="copy-table">
-<summary title="Copy ${label.toLowerCase()} table"><span>Copy table</span></summary>
+<summary><span>Copy table</span></summary>
 <span class="copy-status" role="status"></span>
 <label>Copy this text<textarea rows="5" readonly>${escapeHtml(copyText)}</textarea></label>
 </details></div>
-<div class="scroll" role="region" aria-label="${label}" tabindex="0"><table aria-label="${label}">
+<div class="scroll" role="region" aria-label="Results" tabindex="0"><table aria-label="Results">
 <thead><tr>${columns.map(column => `<th scope="col">${column}</th>`).join("")}</tr></thead>
-<tbody>${rows
-    .map(
-      row => `<tr>
+${sections
+  .map(
+    ({ title, rows }) => `<tbody>
+<tr><th class="group-heading" scope="rowgroup" colspan="${columns.length}">${title}</th></tr>
+${rows
+  .map(
+    row => `<tr>
 <th scope="row">${escapeHtml(row.name)}</th>
 <td><span class="value">${escapeHtml(row.avg)}</span>${row.delta ? `<span class="delta">${escapeHtml(row.delta)}</span>` : ""}${scoreChart(row)}</td>
 <td>${count(row.improvements, "good")}</td>
 <td>${count(row.regressions, "bad")}</td>
 </tr>`,
-    )
-    .join("\n")}</tbody>
+  )
+  .join("\n")}</tbody>`,
+  )
+  .join("\n")}
 </table></div>`;
 }
 
