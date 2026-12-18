@@ -55,16 +55,12 @@ export async function publishArtifact(
   const links = new Map<number, string>();
   if (!prs.length) return links;
 
-  const key = core.getInput("step_key", { required: true });
-  const label = key
-    .replace(/[^a-zA-Z0-9._-]+/g, " ")
-    .trim()
-    .slice(0, 180);
-  const hash = createHash("sha256").update(key).digest("hex").slice(0, 16);
-  // GitHub does not let an existing Markdown artifact change its type.
-  const name = label
-    ? `Braintrust eval report - ${label} - ${hash}`
-    : `Braintrust eval report - ${hash}`;
+  const hash = createHash("sha256")
+    .update(core.getInput("step_key", { required: true }))
+    .digest("hex")
+    .slice(0, 12);
+  const name =
+    core.getInput("pr_artifact_name") || `Braintrust evals - ${hash}`;
   const { context } = github;
   const prHead = context.payload.pull_request?.head?.sha;
   // GitHub shows reports for the PR head by default. Record the tested merge

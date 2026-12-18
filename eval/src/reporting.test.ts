@@ -113,6 +113,7 @@ it("writes job summaries and publishes opt-in PR artifacts through the REST API"
       INPUT_STEP_KEY: "workflow@refs/pull/7/merge - runtime/node",
       INPUT_REPORT_METRICS: "Duration",
       INPUT_PR_ARTIFACT: "",
+      INPUT_PR_ARTIFACT_NAME: "",
     };
     for (const [key, value] of Object.entries(inputs)) vi.stubEnv(key, value);
     const { run } = await import("./main");
@@ -161,7 +162,7 @@ it("writes job summaries and publishes opt-in PR artifacts through the REST API"
       method: "PUT",
       version: "2026-03-10",
       path: expect.stringMatching(
-        /^\/repos\/org\/repo\/pulls\/7\/artifacts\/[\w .-]{1,231}$/,
+        /^\/repos\/org\/repo\/pulls\/7\/artifacts\/Braintrust evals - [a-f0-9]{12}$/,
       ),
       body: {
         type: "embedded_html",
@@ -205,9 +206,13 @@ it("writes job summaries and publishes opt-in PR artifacts through the REST API"
     expect(setFailed).toHaveBeenCalledWith("Error: bt eval failed");
 
     vi.stubEnv("INPUT_COMMENT", "true");
+    vi.stubEnv("INPUT_PR_ARTIFACT_NAME", "Braintrust evals - Node suite");
     const artifactLink =
       "[View the eval report](https://github.example.com/org/repo/pull/7/artifacts/1)";
     expect(await reportEval()).toBe(report);
+    expect(requests.at(-1)?.path).toBe(
+      "/repos/org/repo/pulls/7/artifacts/Braintrust evals - Node suite",
+    );
     expect(
       commentUpdates.some(body => body.includes("Evals in progress")),
     ).toBe(true);
