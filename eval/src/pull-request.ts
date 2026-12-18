@@ -59,8 +59,7 @@ export async function publishArtifact(
     .update(core.getInput("step_key", { required: true }))
     .digest("hex")
     .slice(0, 12);
-  const name =
-    core.getInput("pr_artifact_name") || `Braintrust evals - ${hash}`;
+  const name = `Braintrust evals - ${hash}`;
   const { context } = github;
   const prHead = context.payload.pull_request?.head?.sha;
   // GitHub shows reports for the PR head by default. Record the tested merge

@@ -58,9 +58,8 @@ jobs:
 | `report_metrics`       | No       | Comma- or newline-separated metric names to include in the report. Defaults to all available metrics.                                                             |
 | `comment`              | No       | Set to `false` to skip the PR comment. The action still writes the report to the job summary. Defaults to `true`.                  |
 | `pr_artifact`          | No       | Set to `true` to publish the final report to the PR's Artifacts tab. Defaults to `false`. |
-| `pr_artifact_name`     | No       | Name shown in the Artifacts tab. Defaults to `Braintrust evals` followed by a short ID derived from `step_key`. |
 | `github_token`         | No       | GitHub token used to publish PR comments and artifacts. Defaults to `${{ github.token }}`.                                                                              |
-| `step_key`             | No       | Identifies the PR comment and supplies the default PR artifact name. Defaults to a key unique per workflow, job, and step. See [Multiple eval steps](#multiple-eval-steps).       |
+| `step_key`             | No       | Identifies the PR comment and determines the PR artifact name. Defaults to a key unique per workflow, job, and step. See [Multiple eval steps](#multiple-eval-steps).       |
 
 ## Outputs
 
@@ -239,7 +238,6 @@ Artifact publishing errors appear as workflow warnings.
     runtime: node
     comment: false
     pr_artifact: true
-    pr_artifact_name: Braintrust evals - Node suite
 ```
 
 The report includes Braintrust links and tables for scores and metrics. To show
@@ -273,8 +271,9 @@ are included. For example:
 
 ## Multiple eval steps
 
-The action uses `step_key` to identify each step's PR comment and to generate
-its default artifact name. The default key combines the workflow, job, and step.
+The default `step_key` combines the workflow, job, and step. The action uses
+it to identify the PR comment and takes the first 12 characters of its
+SHA-256 hash for the artifact name, such as `Braintrust evals - 78b82795a735`.
 
 Matrix legs share a job and step, so they share the default key and overwrite
 each other's PR reports. Set `step_key` per leg to give each leg its own report.
@@ -291,6 +290,4 @@ steps:
       step_key: evals-${{ matrix.runtime }}
 ```
 
-Steps with the same `step_key` share a PR comment. Steps with the same artifact
-name share a PR artifact. If you set `pr_artifact_name` on multiple steps, give
-each step a distinct name to get a separate artifact.
+Steps with the same `step_key` share a PR comment and artifact.

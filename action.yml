@@ -91,20 +91,13 @@ inputs:
       tab. Set to 'true' or 'false'."
     required: false
     default: "false"
-  pr_artifact_name:
-    description:
-      "Name of the PR artifact. Defaults to Braintrust evals followed by a short
-      ID derived from step_key. Steps using the same name share an artifact on
-      the PR."
-    required: false
-    default: ""
   github_token:
     description: "GitHub token used to publish PR comments and artifacts."
     required: false
     default: ${{ github.token }}
   step_key:
     description:
-      "Identifies the PR comment and supplies the default PR artifact name. The
+      "Identifies the PR comment and determines the PR artifact name. The
       default combines the workflow, job, and step. Set a distinct value for
       each matrix leg to give each leg its own report."
     required: false
