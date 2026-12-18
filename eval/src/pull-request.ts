@@ -1,7 +1,9 @@
 // This code is partially derived from https://github.com/int128/comment-action/blob/main/src/comment.ts
 
 import * as core from "@actions/core";
+import { getExecOutput } from "@actions/exec";
 import * as github from "@actions/github";
+import { createHash } from "node:crypto";
 
 type Octokit = ReturnType<typeof github.getOctokit>;
 
@@ -19,6 +21,72 @@ export async function upsertComment(text: string): Promise<string[]> {
   const prs = await inferPullRequestsFromContext(octokit);
 
   return Promise.all(prs.map(pr => createOrUpdateComment(octokit, pr, text)));
+}
+
+export async function getEvaluatedCommit(root: string) {
+  try {
+    const { stdout } = await getExecOutput("git", ["rev-parse", "HEAD"], {
+      cwd: root || ".",
+      silent: true,
+    });
+    return stdout.trim();
+  } catch (error) {
+    core.debug(`Could not resolve the evaluated commit: ${error}`);
+    return undefined;
+  }
+}
+
+export async function publishArtifact(
+  report: string,
+  evaluatedCommit?: string,
+) {
+  const octokit = github.getOctokit(core.getInput("github_token"));
+  const prs = await inferPullRequestsFromContext(octokit);
+  if (!prs.length) return;
+
+  const key = core.getInput("step_key", { required: true });
+  const label = key
+    .replace(/[^a-zA-Z0-9._-]+/g, " ")
+    .trim()
+    .slice(0, 180);
+  const hash = createHash("sha256").update(key).digest("hex").slice(0, 16);
+  const name = label
+    ? `Braintrust evals - ${label} - ${hash}`
+    : `Braintrust evals - ${hash}`;
+  const { context } = github;
+  const prHead = context.payload.pull_request?.head?.sha;
+  // GitHub shows reports for the PR head by default. Record the tested merge
+  // commit in the body when actions/checkout used GitHub's synthetic merge.
+  const commit =
+    context.eventName === "pull_request" && evaluatedCommit === context.sha
+      ? (prHead ?? evaluatedCommit)
+      : evaluatedCommit;
+  const body = evaluatedCommit
+    ? `${report}\n\nEvaluated commit: \`${evaluatedCommit}\``
+    : report;
+
+  await Promise.all(
+    prs.map(async pr => {
+      try {
+        await octokit.request(
+          "PUT /repos/{owner}/{repo}/pulls/{pull_number}/artifacts/{identifier}",
+          {
+            owner: pr.owner,
+            repo: pr.repo,
+            pull_number: pr.issue_number,
+            identifier: name,
+            body,
+            commit_oid: commit,
+            headers: { "X-GitHub-Api-Version": "2026-03-10" },
+          },
+        );
+      } catch (error) {
+        core.warning(
+          `PR artifact for #${pr.issue_number} could not be published: ${error}`,
+        );
+      }
+    }),
+  );
 }
 
 const createOrUpdateComment = async (

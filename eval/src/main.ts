@@ -1,6 +1,10 @@
 import * as core from "@actions/core";
 
-import { upsertComment } from "./comment";
+import {
+  getEvaluatedCommit,
+  publishArtifact,
+  upsertComment,
+} from "./pull-request";
 import { type ExperimentSummary, runEval } from "./braintrust";
 import { z } from "zod";
 
@@ -53,6 +57,7 @@ const paramsSchema = z
     report_scores: z.string().transform(parseReportNames),
     report_metrics: z.string().transform(parseReportNames),
     comment: booleanInput.default(true),
+    pr_artifact: booleanInput.default(false),
   })
   .refine(
     data => {
@@ -102,6 +107,7 @@ async function main(): Promise<void> {
     report_scores: core.getInput("report_scores"),
     report_metrics: core.getInput("report_metrics"),
     comment: core.getInput("comment") || undefined,
+    pr_artifact: core.getInput("pr_artifact") || undefined,
   });
   if (!args.success) {
     throw new Error(
@@ -139,6 +145,26 @@ async function reportEval(
     metrics: params.report_metrics,
   };
   const tables = () => summaries.map(s => formatSummary(s, reportFilters));
+  const evaluatedCommit = params.pr_artifact
+    ? await getEvaluatedCommit(params.root)
+    : undefined;
+
+  async function publishFinalReport(report: string) {
+    if (process.env.GITHUB_STEP_SUMMARY) {
+      try {
+        await core.summary.addRaw(report, true).write();
+      } catch (error) {
+        core.warning(`Job summary could not be written: ${error}`);
+      }
+    }
+    if (params.pr_artifact) {
+      try {
+        await publishArtifact(report, evaluatedCommit);
+      } catch (error) {
+        core.warning(`PR artifact could not be published: ${error}`);
+      }
+    }
+  }
 
   let update: Promise<void> | undefined;
   async function postLiveResults() {
@@ -162,18 +188,20 @@ async function reportEval(
   } catch (error) {
     await update;
     const logs = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`;
-    await upsertComment(
+    const report =
       TITLE +
-        [
-          `Evals failed. See the [workflow logs](${logs}) for details.`,
-          ...tables(),
-        ].join("\n\n"),
-    );
+      [
+        `Evals failed. See the [workflow logs](${logs}) for details.`,
+        ...tables(),
+      ].join("\n\n");
+    await publishFinalReport(report);
+    await upsertComment(report);
     throw error;
   }
   await update;
   const finalReport =
     TITLE + (tables().join("\n\n") || "No experiments to report");
+  await publishFinalReport(finalReport);
   try {
     await upsertComment(finalReport);
   } catch (error) {

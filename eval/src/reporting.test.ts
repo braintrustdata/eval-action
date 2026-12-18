@@ -1,0 +1,159 @@
+import { execFileSync } from "node:child_process";
+import { once } from "node:events";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { expect, it, vi } from "vite-plus/test";
+import { runEval } from "./braintrust";
+
+vi.mock("./braintrust", () => ({ runEval: vi.fn() }));
+vi.mock("@actions/core", async importOriginal => ({
+  ...(await importOriginal<typeof import("@actions/core")>()),
+  debug: vi.fn(),
+  info: vi.fn(),
+  setFailed: vi.fn(),
+  warning: vi.fn(),
+}));
+
+it("writes job summaries and publishes opt-in PR artifacts through the REST API", async () => {
+  const root = fileURLToPath(new URL("../../", import.meta.url));
+  const evaluated = execFileSync("git", ["rev-parse", "HEAD"], {
+    cwd: root,
+    encoding: "utf8",
+  }).trim();
+  const head = "b".repeat(40);
+  const temp = await mkdtemp(path.join(tmpdir(), "eval-report-test-"));
+  const event = path.join(temp, "event.json");
+  const summary = path.join(temp, "summary.md");
+  const output = path.join(temp, "output");
+  const requests: {
+    method?: string;
+    path: string;
+    version?: string | string[];
+    body: unknown;
+  }[] = [];
+  let status = 201;
+  const server = createServer(async (request, response) => {
+    if (request.method === "HEAD") {
+      response.writeHead(200).end();
+      return;
+    }
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const body = Buffer.concat(chunks).toString();
+    requests.push({
+      method: request.method,
+      path: decodeURIComponent(request.url ?? ""),
+      version: request.headers["x-github-api-version"],
+      body: body ? JSON.parse(body) : undefined,
+    });
+    response
+      .writeHead(status, { "Content-Type": "application/json" })
+      .end(
+        JSON.stringify(
+          status === 201 ? { number: 1 } : { message: "Forbidden" },
+        ),
+      );
+  });
+  try {
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    await writeFile(
+      event,
+      JSON.stringify({
+        number: 7,
+        pull_request: { number: 7, head: { sha: head } },
+      }),
+      { mode: 0o600 },
+    );
+    const inputs = {
+      GITHUB_API_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+      GITHUB_SERVER_URL: "https://github.example.com",
+      GITHUB_REPOSITORY: "org/repo",
+      GITHUB_EVENT_NAME: "pull_request",
+      GITHUB_EVENT_PATH: event,
+      GITHUB_SHA: evaluated,
+      GITHUB_RUN_ID: "42",
+      GITHUB_STEP_SUMMARY: summary,
+      GITHUB_OUTPUT: output,
+      INPUT_ROOT: root,
+      INPUT_RUNTIME: "node",
+      INPUT_USE_PROXY: "false",
+      INPUT_COMMENT: "false",
+      INPUT_GITHUB_TOKEN: "test-token",
+      INPUT_STEP_KEY: "workflow@refs/pull/7/merge - runtime/node",
+      INPUT_REPORT_METRICS: "Duration",
+      INPUT_PR_ARTIFACT: "",
+    };
+    for (const [key, value] of Object.entries(inputs)) vi.stubEnv(key, value);
+    const { run } = await import("./main");
+    const { setFailed, warning } = await import("@actions/core");
+
+    const reportEval = async (fail = false) => {
+      await writeFile(summary, "", { mode: 0o600 });
+      await writeFile(output, "", { mode: 0o600 });
+      vi.mocked(runEval).mockImplementation(async (_params, onSummary) => {
+        onSummary({
+          projectName: "project",
+          experimentName: "experiment",
+          experimentUrl: "https://example.com/experiment",
+          scores: { Accuracy: { name: "Accuracy", score: 1 } },
+          metrics: { Latency: { name: "Latency", metric: 1, unit: "s" } },
+        });
+        if (fail) throw new Error("bt eval failed");
+      });
+      await run();
+      const report = (await readFile(summary, "utf8")).trimEnd();
+      expect(report).toContain("https://example.com/experiment");
+      expect(report).toContain("Accuracy");
+      expect(report).not.toContain("Latency");
+      return report;
+    };
+
+    const report = await reportEval();
+    expect(requests).toHaveLength(0);
+
+    vi.stubEnv("INPUT_PR_ARTIFACT", "true");
+    expect(await reportEval()).toBe(report);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toEqual({
+      method: "PUT",
+      version: "2026-03-10",
+      path: expect.stringMatching(
+        /^\/repos\/org\/repo\/pulls\/7\/artifacts\/[\w .-]{1,231}$/,
+      ),
+      body: {
+        body: `${report}\n\nEvaluated commit: \`${evaluated}\``,
+        commit_oid: head,
+      },
+    });
+
+    status = 403;
+    expect(await reportEval()).toBe(report);
+    expect(requests).toHaveLength(2);
+    expect(requests[1]).toEqual(requests[0]);
+    expect(warning).toHaveBeenCalledWith(
+      expect.stringContaining("could not be published"),
+    );
+    expect(setFailed).not.toHaveBeenCalled();
+
+    status = 201;
+    const partial = await reportEval(true);
+    expect(partial).toContain(
+      "https://github.example.com/org/repo/actions/runs/42",
+    );
+    expect(requests).toHaveLength(3);
+    expect(requests[2]).toMatchObject({
+      path: requests[0].path,
+      body: { body: expect.stringContaining(partial), commit_oid: head },
+    });
+    expect(setFailed).toHaveBeenCalledWith("Error: bt eval failed");
+  } finally {
+    vi.unstubAllEnvs();
+    server.close();
+    await rm(temp, { recursive: true, force: true });
+  }
+});
