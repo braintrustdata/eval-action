@@ -1,7 +1,7 @@
 # Braintrust Eval Action
 
-Run [Braintrust evals](https://www.braintrust.dev) in GitHub Actions and post a
-live summary comment on the associated pull request.
+Run [Braintrust evals](https://www.braintrust.dev) in GitHub Actions. The action
+writes a report to the job summary and can publish it to the associated pull request.
 
 ## Quick start
 
@@ -38,8 +38,7 @@ jobs:
 ```
 
 > [!IMPORTANT]
-> You must specify `permissions` for the action to leave comments on your PR.
-> Without these permissions, you'll see GitHub API errors.
+> PR comments and artifacts require `pull-requests: write`.
 
 ## Inputs
 
@@ -55,11 +54,12 @@ jobs:
 | `use_proxy`            | No       | Set to `true` to route LLM calls through the Braintrust proxy at `https://braintrustproxy.com/v1`, which caches repeated calls to speed up evals. Defaults to `true`. |
 | `terminate_on_failure` | No       | Set to `true` to stop the eval process when an error occurs. Defaults to `false`.                                                                                     |
 | `fail_on_regression`   | No       | Set to `true` to fail the step when any score regresses against its baseline. Metric regressions are ignored. Defaults to `false`.                                    |
-| `report_scores`        | No       | Comma- or newline-separated score names to include in the PR comment. Defaults to all available scores.                                                               |
-| `report_metrics`       | No       | Comma- or newline-separated metric names to include in the PR comment. Defaults to all available metrics.                                                             |
-| `comment`              | No       | Set to `false` to skip the PR comment. The report is still written to the workflow logs, and the step still fails if evals fail. Defaults to `true`.                  |
-| `github_token`         | No       | GitHub token used to create or update the PR comment. Defaults to `${{ github.token }}`.                                                                              |
-| `step_key`             | No       | Identifies the PR comment this step creates and updates. Defaults to a key unique per workflow, job, and step. See [Multiple eval steps](#multiple-eval-steps).       |
+| `report_scores`        | No       | Comma- or newline-separated score names to include in the report. Defaults to all available scores.                                                               |
+| `report_metrics`       | No       | Comma- or newline-separated metric names to include in the report. Defaults to all available metrics.                                                             |
+| `comment`              | No       | Set to `false` to skip the PR comment. The action still writes the report to the job summary. Defaults to `true`.                  |
+| `pr_artifact`          | No       | Set to `true` to publish the final report to the PR's Artifacts tab. Defaults to `false`. |
+| `github_token`         | No       | GitHub token used to publish PR comments and artifacts. Defaults to `${{ github.token }}`.                                                                              |
+| `step_key`             | No       | Identifies the PR comment and determines the PR artifact name. Defaults to a key unique per workflow, job, and step. See [Multiple eval steps](#multiple-eval-steps).       |
 
 ## Outputs
 
@@ -206,14 +206,12 @@ action.
   before upgrading the action.
 
 In the `paths` input, separate paths with spaces or newlines. Quote paths that
-contain spaces. If the CLI exits with an error, the step fails and the PR
-comment includes completed summaries and a link to the workflow logs.
+contain spaces. If the CLI exits with an error, the step fails. The final report
+includes completed summaries and a link to the workflow logs.
 
-Set `comment: false` to run evals without a PR comment, for example on pushes to
-the default branch or when the token can't write comments. The action then
-doesn't call the GitHub API, so it doesn't need the `pull-requests: write`
-permission. Each experiment's report is written to the workflow logs either
-way, and the outputs and `fail_on_regression` work the same:
+Set `comment: false` to skip the live PR comment. With comments and artifacts
+disabled, the job summary and workflow logs are available without
+`pull-requests: write`.
 
 ```yaml
 - uses: braintrustdata/eval-action@v3
@@ -223,9 +221,27 @@ way, and the outputs and `fail_on_regression` work the same:
     comment: ${{ github.event_name == 'pull_request' }}
 ```
 
-The action creates or updates a single PR comment with a Braintrust link and a
-result table with score and metric sections. To show only selected results, set
-`report_scores` and `report_metrics` to their exact names:
+Set `pr_artifact: true` to publish a visual HTML report to the PR's Artifacts tab.
+Open the artifact's preview to compare scores with their baselines and review
+improvements and regressions.
+When comments are enabled, the final comment links to the artifact and to
+each experiment in Braintrust. If publishing fails, the comment includes the
+Markdown report.
+GitHub.com users can enable the tab in
+[Feature preview](https://docs.github.com/en/pull-requests/reference/pull-request-artifacts).
+Artifact publishing errors appear as workflow warnings.
+
+```yaml
+- uses: braintrustdata/eval-action@v3
+  with:
+    api_key: ${{ secrets.BRAINTRUST_API_KEY }}
+    runtime: node
+    comment: false
+    pr_artifact: true
+```
+
+The report includes Braintrust links and tables for scores and metrics. To show
+only selected results, set `report_scores` and `report_metrics` to their exact names.
 
 ```yaml
 - uses: braintrustdata/eval-action@v3
@@ -255,12 +271,12 @@ are included. For example:
 
 ## Multiple eval steps
 
-Each eval step creates and updates its own PR comment, identified by
-`step_key`. The default key combines the workflow, job, and step, so separate
-steps and separate jobs get separate comments.
+The default `step_key` combines the workflow, job, and step. The action uses
+it to identify the PR comment and takes the first 12 characters of its
+SHA-256 hash for the artifact name, such as `Braintrust evals - 78b82795a735`.
 
 Matrix legs share a job and step, so they share the default key and overwrite
-each other's comment. Set `step_key` per leg to keep them separate:
+each other's PR reports. Set `step_key` per leg to give each leg its own report.
 
 ```yaml
 strategy:
@@ -274,5 +290,4 @@ steps:
       step_key: evals-${{ matrix.runtime }}
 ```
 
-Steps that use the same `step_key` share one comment, and the step that
-finishes last determines its contents.
+Steps with the same `step_key` share a PR comment and artifact.

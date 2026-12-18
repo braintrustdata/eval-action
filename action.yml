@@ -1,7 +1,7 @@
 name: "Braintrust Evals"
 description:
-  "Run Braintrust evals in CI and post score and metric changes as a pull
-  request comment."
+  "Run Braintrust evals in CI and report score and metric changes in the GitHub
+  Actions job summary and on the pull request."
 author: "braintrustdata"
 
 branding:
@@ -68,32 +68,38 @@ inputs:
     default: "false"
   report_scores:
     description:
-      "A comma- or newline-separated list of score names to include in the PR
-      comment. By default, all scores are included."
+      "A comma- or newline-separated list of score names to include in the
+      report. By default, all scores are included."
     required: false
     default: ""
   report_metrics:
     description:
-      "A comma- or newline-separated list of metric names to include in the PR
-      comment. By default, all metrics are included."
+      "A comma- or newline-separated list of metric names to include in the
+      report. By default, all metrics are included."
     required: false
     default: ""
   comment:
     description:
       "Whether to create or update a PR comment with the eval report. Set to
-      'true' or 'false'. The report is always written to the workflow logs."
+      'true' or 'false'. The action also writes to the workflow logs and job
+      summary."
     required: false
     default: "true"
+  pr_artifact:
+    description:
+      "Whether to publish the final eval report to the pull request's Artifacts
+      tab. Set to 'true' or 'false'."
+    required: false
+    default: "false"
   github_token:
-    description: "GitHub token used to create or update the PR comment."
+    description: "GitHub token used to publish PR comments and artifacts."
     required: false
     default: ${{ github.token }}
   step_key:
     description:
-      "Identifies the PR comment this step creates and updates. Steps with the
-      same key share one comment. The default is unique per workflow, job, and
-      step; set a distinct value for each matrix leg to keep their comments
-      separate."
+      "Identifies the PR comment and determines the PR artifact name. The
+      default combines the workflow, job, and step. Set a distinct value for
+      each matrix leg to give each leg its own report."
     required: false
     default: ${{ github.workflow_ref }}-${{ github.job }}-${{ github.action }}
 

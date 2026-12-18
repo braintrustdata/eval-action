@@ -65,6 +65,7 @@ jobs:
           runtime: node
           package_manager: pnpm
           paths: "*.eval.ts"
+          pr_artifact: ${{ github.event_name == 'pull_request' }}
 
       # - name: Start terminal session
       #   uses: mxschmitt/action-tmate@v3

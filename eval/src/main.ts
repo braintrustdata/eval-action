@@ -1,7 +1,12 @@
 import * as core from "@actions/core";
 
-import { upsertComment } from "./comment";
+import {
+  getEvaluatedCommit,
+  publishArtifact,
+  upsertComment,
+} from "./pull-request";
 import { type ExperimentSummary, runEval } from "./braintrust";
+import { formatArtifact, type ReportRow } from "./artifact-report";
 import { z } from "zod";
 
 const nodeManagers = ["npm", "pnpm"];
@@ -53,6 +58,7 @@ const paramsSchema = z
     report_scores: z.string().transform(parseReportNames),
     report_metrics: z.string().transform(parseReportNames),
     comment: booleanInput.default(true),
+    pr_artifact: booleanInput.default(false),
   })
   .refine(
     data => {
@@ -102,6 +108,7 @@ async function main(): Promise<void> {
     report_scores: core.getInput("report_scores"),
     report_metrics: core.getInput("report_metrics"),
     comment: core.getInput("comment") || undefined,
+    pr_artifact: core.getInput("pr_artifact") || undefined,
   });
   if (!args.success) {
     throw new Error(
@@ -127,7 +134,7 @@ async function main(): Promise<void> {
   }
 }
 
-type Upsert = (text: string) => Promise<string[]>;
+type Upsert = typeof upsertComment;
 
 async function reportEval(
   params: Params,
@@ -139,6 +146,54 @@ async function reportEval(
     metrics: params.report_metrics,
   };
   const tables = () => summaries.map(s => formatSummary(s, reportFilters));
+  const evaluatedCommit = params.pr_artifact
+    ? await getEvaluatedCommit(params.root)
+    : undefined;
+
+  async function publishFinalReport(report: string, failureLogs?: string) {
+    if (process.env.GITHUB_STEP_SUMMARY) {
+      try {
+        await core.summary.addRaw(report, true).write();
+      } catch (error) {
+        core.warning(`Job summary could not be written: ${error}`);
+      }
+    }
+    if (params.pr_artifact) {
+      try {
+        const experiments = summaries.map(summary => ({
+          ...summary,
+          ...reportRows(summary, reportFilters),
+        }));
+        const links = await publishArtifact(
+          formatArtifact(experiments, evaluatedCommit, failureLogs),
+          evaluatedCommit,
+        );
+        if (links.size) {
+          const experimentLinks = formatExperimentLinks(summaries);
+          return (pullNumber: number) => {
+            const url = links.get(pullNumber);
+            if (!url) return report;
+            const failure = failureLogs
+              ? `Evals failed. See the [workflow logs](${failureLogs}) for details.`
+              : "";
+            return [
+              "## Braintrust evals",
+              failure,
+              `[View full eval report](${url})`,
+              experimentLinks
+                ? `**Experiments in Braintrust**\n\n${experimentLinks}`
+                : "",
+            ]
+              .filter(Boolean)
+              .join("\n\n");
+          };
+        }
+      } catch (error) {
+        core.warning(`PR artifact could not be published: ${error}`);
+      }
+    }
+    return report;
+  }
 
   let update: Promise<void> | undefined;
   async function postLiveResults() {
@@ -146,7 +201,10 @@ async function reportEval(
     do {
       count = summaries.length;
       try {
-        await upsertComment(TITLE + tables().join("\n\n"));
+        const progress = params.pr_artifact
+          ? `Evals in progress. Completed experiments: ${count}.`
+          : tables().join("\n\n");
+        await upsertComment(TITLE + progress);
       } catch (error) {
         core.warning(`Live comment update failed: ${error}`);
       }
@@ -162,24 +220,53 @@ async function reportEval(
   } catch (error) {
     await update;
     const logs = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`;
-    await upsertComment(
+    const report =
       TITLE +
-        [
-          `Evals failed. See the [workflow logs](${logs}) for details.`,
-          ...tables(),
-        ].join("\n\n"),
-    );
+      [
+        `Evals failed. See the [workflow logs](${logs}) for details.`,
+        ...tables(),
+      ].join("\n\n");
+    await upsertComment(await publishFinalReport(report, logs));
     throw error;
   }
   await update;
   const finalReport =
     TITLE + (tables().join("\n\n") || "No experiments to report");
+  const finalComment = await publishFinalReport(finalReport);
   try {
-    await upsertComment(finalReport);
+    await upsertComment(finalComment);
   } catch (error) {
     core.warning(`Final comment update failed, retrying: ${error}`);
-    await upsertComment(finalReport);
+    await upsertComment(finalComment);
   }
+}
+
+function formatExperimentLinks(summaries: ExperimentSummary[]) {
+  const projectCounts = new Map<string, number>();
+  for (const { projectName } of summaries) {
+    projectCounts.set(projectName, (projectCounts.get(projectName) ?? 0) + 1);
+  }
+  return summaries
+    .flatMap(({ projectName, experimentName, experimentUrl }) => {
+      let url: URL;
+      try {
+        url = new URL(experimentUrl ?? "");
+      } catch {
+        return [];
+      }
+      if (url.protocol !== "https:" && url.protocol !== "http:") return [];
+      const name =
+        projectName && projectCounts.get(projectName) === 1
+          ? projectName
+          : [projectName, experimentName].filter(Boolean).join(" · ");
+      const label = name
+        .replace(/\s+/g, " ")
+        .trim()
+        .replace(/[\\[\]`*_&<>]/g, "\\$&");
+      const href = url.href.replaceAll("<", "%3C").replaceAll(">", "%3E");
+      return [`- [${label || "Experiment"}](<${href}>)`];
+    })
+    .join("\n");
 }
 
 /** Sets the step outputs and returns the number of score regressions. */
@@ -209,13 +296,6 @@ interface ReportFilters {
   metrics: string[];
 }
 
-interface ReportRow {
-  name: string;
-  avg: string;
-  improvements?: number;
-  regressions?: number;
-}
-
 export function formatSummary(
   summary: ExperimentSummary,
   reportFilters: Partial<ReportFilters> = {},
@@ -224,6 +304,15 @@ export function formatSummary(
   const text = summary.experimentUrl
     ? `**[${label}](${summary.experimentUrl})**`
     : `**${label}**`;
+  const { scoreRows, metricRows } = reportRows(summary, reportFilters);
+  const table = formatResultsTable(scoreRows, metricRows);
+  return table ? `${text}\n\n${table}` : text;
+}
+
+function reportRows(
+  summary: ExperimentSummary,
+  reportFilters: Partial<ReportFilters>,
+): { scoreRows: ReportRow[]; metricRows: ReportRow[] } {
   const reportScores = reportFilters.scores ?? [];
   const reportMetrics = reportFilters.metrics ?? [];
 
@@ -241,7 +330,17 @@ export function formatSummary(
 
       return {
         name,
-        avg: `${round(scoreSummary.score * 100, 1)}%${diffText}`,
+        avg: `${round(scoreSummary.score * 100, 1)}%`,
+        delta: diffText.trim(),
+        scorePercent: scoreSummary.score * 100,
+        scoreChange:
+          scoreSummary.diff == null
+            ? undefined
+            : round(scoreSummary.diff * 100, 2),
+        baselinePercent:
+          scoreSummary.diff == null
+            ? undefined
+            : (scoreSummary.score - scoreSummary.diff) * 100,
         improvements: scoreSummary.improvements,
         regressions: scoreSummary.regressions,
       };
@@ -263,14 +362,14 @@ export function formatSummary(
       }
       return {
         name,
-        avg: `${round(metricSummary.metric, 2)}${metricSummary.unit}${diffText}`,
+        avg: `${round(metricSummary.metric, 2)}${metricSummary.unit}`,
+        delta: diffText.trim(),
         improvements: metricSummary.improvements,
         regressions: metricSummary.regressions,
       };
     });
 
-  const table = formatResultsTable(scoreRows, metricRows);
-  return table ? `${text}\n\n${table}` : text;
+  return { scoreRows, metricRows };
 }
 
 function formatResultsTable(scoreRows: ReportRow[], metricRows: ReportRow[]) {
@@ -301,8 +400,8 @@ function formatResultSection(
   }
 
   const rows = rowData.map(
-    ({ name, avg, improvements, regressions }) =>
-      `${capitalize(name)} | ${avg} | ${
+    ({ name, avg, delta, improvements, regressions }) =>
+      `${capitalize(name)} | ${delta ? `${avg} ${delta}` : avg} | ${
         improvements !== undefined && improvements > 0
           ? `${improvements} 🟢`
           : `-`
