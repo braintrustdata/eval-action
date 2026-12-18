@@ -35,6 +35,10 @@ it("writes job summaries and publishes opt-in PR artifacts through the REST API"
     version?: string | string[];
     body: unknown;
   }[] = [];
+  const commentUpdates: string[] = [];
+  let comment:
+    | { id: number; html_url: string; user: { login: string }; body: string }
+    | undefined;
   let status = 201;
   const server = createServer(async (request, response) => {
     if (request.method === "HEAD") {
@@ -44,6 +48,28 @@ it("writes job summaries and publishes opt-in PR artifacts through the REST API"
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk);
     const body = Buffer.concat(chunks).toString();
+    const url = new URL(request.url ?? "/", "http://localhost");
+    if (url.pathname === "/graphql") {
+      response.writeHead(200, { "Content-Type": "application/json" });
+      response.end(JSON.stringify({ data: { viewer: { login: "eval-bot" } } }));
+      return;
+    }
+    if (url.pathname.includes("/issues/")) {
+      response.writeHead(200, { "Content-Type": "application/json" });
+      if (request.method === "GET") {
+        response.end(JSON.stringify(comment ? [comment] : []));
+        return;
+      }
+      comment = {
+        id: 12,
+        html_url: "https://github.example.com/org/repo/pull/7#issuecomment-12",
+        user: { login: "eval-bot" },
+        body: JSON.parse(body).body,
+      };
+      commentUpdates.push(comment.body);
+      response.end(JSON.stringify(comment));
+      return;
+    }
     requests.push({
       method: request.method,
       path: decodeURIComponent(request.url ?? ""),
@@ -177,6 +203,26 @@ it("writes job summaries and publishes opt-in PR artifacts through the REST API"
       },
     });
     expect(setFailed).toHaveBeenCalledWith("Error: bt eval failed");
+
+    vi.stubEnv("INPUT_COMMENT", "true");
+    const artifactLink =
+      "[View the eval report](https://github.example.com/org/repo/pull/7/artifacts/1)";
+    expect(await reportEval()).toBe(report);
+    expect(
+      commentUpdates.some(body => body.includes("Evals in progress")),
+    ).toBe(true);
+    expect(commentUpdates.at(-1)).toContain(artifactLink);
+    expect(commentUpdates.at(-1)).not.toContain("Accuracy");
+
+    expect(await reportEval(true)).toBe(partial);
+    expect(commentUpdates.at(-1)).toContain("Evals failed");
+    expect(commentUpdates.at(-1)).toContain(artifactLink);
+    expect(commentUpdates.at(-1)).not.toContain("Accuracy");
+
+    status = 403;
+    expect(await reportEval()).toBe(report);
+    expect(commentUpdates.at(-1)).toContain("Accuracy");
+    expect(commentUpdates.at(-1)).not.toContain(artifactLink);
   } finally {
     vi.unstubAllEnvs();
     server.close();

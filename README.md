@@ -224,6 +224,8 @@ disabled, the job summary and workflow logs are available without
 Set `pr_artifact: true` to publish a visual HTML report to the PR's Artifacts tab.
 Open the artifact's preview to compare scores with their baselines and review
 improvements and regressions.
+When comments are enabled, the final comment links to the artifact after it
+publishes. If publishing fails, the comment includes the Markdown report.
 GitHub.com users can enable the tab in
 [Feature preview](https://docs.github.com/en/pull-requests/reference/pull-request-artifacts).
 Artifact publishing errors appear as workflow warnings.

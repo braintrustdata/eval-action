@@ -14,13 +14,23 @@ type PullRequest = {
 };
 
 /** Creates or updates the comment on each associated PR and returns their URLs. */
-export async function upsertComment(text: string): Promise<string[]> {
+export async function upsertComment(
+  text: string | ((pullNumber: number) => string),
+): Promise<string[]> {
   const githubToken = core.getInput("github_token");
   const octokit = github.getOctokit(githubToken);
 
   const prs = await inferPullRequestsFromContext(octokit);
 
-  return Promise.all(prs.map(pr => createOrUpdateComment(octokit, pr, text)));
+  return Promise.all(
+    prs.map(pr =>
+      createOrUpdateComment(
+        octokit,
+        pr,
+        typeof text === "string" ? text : text(pr.issue_number),
+      ),
+    ),
+  );
 }
 
 export async function getEvaluatedCommit(root: string) {
@@ -42,7 +52,8 @@ export async function publishArtifact(
 ) {
   const octokit = github.getOctokit(core.getInput("github_token"));
   const prs = await inferPullRequestsFromContext(octokit);
-  if (!prs.length) return;
+  const links = new Map<number, string>();
+  if (!prs.length) return links;
 
   const key = core.getInput("step_key", { required: true });
   const label = key
@@ -65,18 +76,28 @@ export async function publishArtifact(
   await Promise.all(
     prs.map(async pr => {
       try {
-        await octokit.request(
-          "PUT /repos/{owner}/{repo}/pulls/{pull_number}/artifacts/{identifier}",
-          {
-            owner: pr.owner,
-            repo: pr.repo,
-            pull_number: pr.issue_number,
-            identifier: name,
-            type: "embedded_html",
-            body: report,
-            commit_oid: commit,
-            headers: { "X-GitHub-Api-Version": "2026-03-10" },
-          },
+        const { data } = await octokit.request<{ number: number }>({
+          method: "PUT",
+          url: "/repos/{owner}/{repo}/pulls/{pull_number}/artifacts/{identifier}",
+          owner: pr.owner,
+          repo: pr.repo,
+          pull_number: pr.issue_number,
+          identifier: name,
+          type: "embedded_html",
+          body: report,
+          commit_oid: commit,
+          headers: { "X-GitHub-Api-Version": "2026-03-10" },
+        });
+        if (!Number.isSafeInteger(data.number) || data.number < 1) {
+          core.warning(
+            `PR artifact for #${pr.issue_number} returned no artifact number.`,
+          );
+          return;
+        }
+        const server = context.serverUrl.replace(/\/$/, "");
+        links.set(
+          pr.issue_number,
+          `${server}/${pr.owner}/${pr.repo}/pull/${pr.issue_number}/artifacts/${data.number}`,
         );
       } catch (error) {
         core.warning(
@@ -85,6 +106,7 @@ export async function publishArtifact(
       }
     }),
   );
+  return links;
 }
 
 const createOrUpdateComment = async (

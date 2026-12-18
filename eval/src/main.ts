@@ -134,7 +134,7 @@ async function main(): Promise<void> {
   }
 }
 
-type Upsert = (text: string) => Promise<string[]>;
+type Upsert = typeof upsertComment;
 
 async function reportEval(
   params: Params,
@@ -164,14 +164,25 @@ async function reportEval(
           ...summary,
           ...reportRows(summary, reportFilters),
         }));
-        await publishArtifact(
+        const links = await publishArtifact(
           formatArtifact(experiments, evaluatedCommit, failureLogs),
           evaluatedCommit,
         );
+        if (links.size) {
+          return (pullNumber: number) => {
+            const url = links.get(pullNumber);
+            if (!url) return report;
+            const failure = failureLogs
+              ? `Evals failed. See the [workflow logs](${failureLogs}) for details.\n\n`
+              : "";
+            return `${TITLE}${failure}[View the eval report](${url})`;
+          };
+        }
       } catch (error) {
         core.warning(`PR artifact could not be published: ${error}`);
       }
     }
+    return report;
   }
 
   let update: Promise<void> | undefined;
@@ -180,7 +191,10 @@ async function reportEval(
     do {
       count = summaries.length;
       try {
-        await upsertComment(TITLE + tables().join("\n\n"));
+        const progress = params.pr_artifact
+          ? `Evals in progress. Completed experiments: ${count}.`
+          : tables().join("\n\n");
+        await upsertComment(TITLE + progress);
       } catch (error) {
         core.warning(`Live comment update failed: ${error}`);
       }
@@ -202,19 +216,18 @@ async function reportEval(
         `Evals failed. See the [workflow logs](${logs}) for details.`,
         ...tables(),
       ].join("\n\n");
-    await publishFinalReport(report, logs);
-    await upsertComment(report);
+    await upsertComment(await publishFinalReport(report, logs));
     throw error;
   }
   await update;
   const finalReport =
     TITLE + (tables().join("\n\n") || "No experiments to report");
-  await publishFinalReport(finalReport);
+  const finalComment = await publishFinalReport(finalReport);
   try {
-    await upsertComment(finalReport);
+    await upsertComment(finalComment);
   } catch (error) {
     core.warning(`Final comment update failed, retrying: ${error}`);
-    await upsertComment(finalReport);
+    await upsertComment(finalComment);
   }
 }
 
