@@ -130,12 +130,20 @@ it("retains completed summaries when bt exits during a live comment update", asy
 });
 
 it("sets outputs for later steps", async () => {
+  const compared: ExperimentSummary = {
+    ...regressed,
+    comparison: {
+      status: "success",
+      scores: regressed.scores,
+      metrics: regressed.metrics,
+    },
+  };
   mockInputs({});
   vi.mocked(upsertComment).mockResolvedValue([
     "https://github.com/org/repo/pull/1#issuecomment-1",
   ]);
   vi.mocked(runEval).mockImplementation(async (_args, onSummary) => {
-    onSummary(regressed);
+    onSummary(compared);
     onSummary({ projectName: "project", experimentName: "clean", scores: {} });
   });
 
@@ -143,7 +151,7 @@ it("sets outputs for later steps", async () => {
 
   expect(outputs()).toEqual({
     summaries: [
-      regressed,
+      compared,
       { projectName: "project", experimentName: "clean", scores: {} },
     ],
     experiment_urls: ["https://example.com/regressed"],
@@ -199,6 +207,38 @@ it("ignores metric regressions when fail_on_regression is set", async () => {
   await run();
 
   expect(outputs()).toMatchObject({ metric_regressions: 3 });
+  expect(core.setFailed).not.toHaveBeenCalled();
+});
+
+it.each([
+  [
+    "Baseline <pending>\nneeds review",
+    " Baseline &#60;pending&#62; needs review",
+  ],
+  [undefined, ""],
+])("reports a skipped comparison with reason %j", async (reason, detail) => {
+  const skipped: ExperimentSummary = {
+    projectName: "project",
+    experimentName: "skipped",
+    comparison: { status: "skipped", reason },
+    scores: {},
+    metrics: {},
+  };
+  mockInputs({ fail_on_regression: "true" });
+  vi.mocked(runEval).mockImplementation(async (_args, onSummary) => {
+    onSummary(skipped);
+  });
+
+  await run();
+
+  const reportText = `Comparison skipped.${detail}`;
+  expect(vi.mocked(upsertComment).mock.lastCall?.[0]).toContain(reportText);
+  expect(core.info).toHaveBeenCalledWith(expect.stringContaining(reportText));
+  expect(outputs()).toMatchObject({
+    summaries: [skipped],
+    score_regressions: 0,
+    metric_regressions: 0,
+  });
   expect(core.setFailed).not.toHaveBeenCalled();
 });
 

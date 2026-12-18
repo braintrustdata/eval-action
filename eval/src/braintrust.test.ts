@@ -278,6 +278,7 @@ it.each([
       experimentUrl: null,
       scores: { [score]: { score: value, diff: null } },
     });
+    expect(summary.mock.calls[0][0]).not.toHaveProperty("comparison");
     expect(summary.mock.calls[1][0]).toEqual({
       projectName: "p",
       experimentName: "minimal",
@@ -290,3 +291,38 @@ it.each([
     ]);
   },
 );
+
+const skippedComparison = {
+  status: "skipped",
+  reason: "Score summarization was disabled",
+};
+const successfulComparison = {
+  status: "success",
+  scores: { Accuracy: { score: 0.8, diff: 0.1 } },
+  metrics: {},
+};
+it.each([
+  [skippedComparison, skippedComparison],
+  [successfulComparison, successfulComparison],
+  [
+    { status: "skipped", reason: 123 },
+    { status: "skipped", reason: undefined },
+  ],
+  [{ status: "pending" }, undefined],
+])("reads comparison metadata from %j", async (comparison, expected) => {
+  const legacy = {
+    projectName: "project",
+    experimentName: "experiment",
+    scores: {},
+    metrics: {},
+  };
+  const stdout = Readable.from([JSON.stringify({ ...legacy, comparison })]);
+  const summary = vi.fn();
+  readSummaries(stdout, summary);
+  await finished(stdout);
+
+  expect(summary).toHaveBeenCalledExactlyOnceWith({
+    ...legacy,
+    comparison: expected,
+  });
+});
