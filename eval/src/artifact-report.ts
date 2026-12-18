@@ -56,8 +56,8 @@ h1, h2, p { margin: 0; }
 h1 { font-size: clamp(1.65rem, 4vw, 2.25rem); letter-spacing: -.04em; line-height: 1.1; }
 h2 { font-size: 1rem; font-weight: 650; overflow-wrap: anywhere; }
 a { color: var(--accent); text-underline-offset: .2em; }
-a:focus-visible, .scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.brand, .project, .legend, caption, footer { color: var(--secondary); }
+a:focus-visible, .scroll:focus-visible, summary:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.brand, .project, .legend, footer { color: var(--secondary); }
 .brand { margin-bottom: .4rem; font-weight: 650; }
 .project { margin: 0 0 .2rem; overflow-wrap: anywhere; font-size: .85rem; }
 .totals, article, .notice { border: 1px solid var(--border); border-radius: 12px; }
@@ -80,7 +80,13 @@ article a { white-space: nowrap; font-size: .85rem; }
 .legend .baseline::before { width: .16rem; height: .7rem; vertical-align: -.13rem; background: var(--baseline); }
 .scroll { overflow-x: auto; }
 table { width: 100%; min-width: 32rem; border-collapse: collapse; text-align: left; }
-caption { padding: .5rem 1rem; border-top: 1px solid var(--border); background: var(--muted); text-align: left; font-size: .85rem; font-weight: 650; }
+.table-toolbar { position: relative; padding: .65rem 1rem; border-top: 1px solid var(--border); background: var(--muted); color: var(--secondary); font-size: .85rem; font-weight: 650; }
+.copy-table summary { position: absolute; top: .35rem; right: .75rem; padding: .2rem .55rem; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); list-style: none; cursor: pointer; font-weight: 550; }
+.copy-table summary::-webkit-details-marker { display: none; }
+.copy-table summary:hover { border-color: var(--secondary); }
+.copy-table textarea { display: block; width: 100%; margin-top: .35rem; padding: .4rem; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font: .8rem ui-monospace, monospace; }
+.copy-table label { display: block; margin-top: .75rem; font-weight: 400; }
+.copy-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 th, td { padding: .6rem 1rem; border-top: 1px solid var(--border); }
 thead th { color: var(--secondary); font-size: .8rem; font-weight: 550; }
 tbody th { width: 34%; overflow-wrap: anywhere; font-weight: 550; }
@@ -106,6 +112,49 @@ footer { margin-top: 1.4rem; font-size: .8rem; overflow-wrap: anywhere; }
   .delta { display: block; margin: .1rem 0 0; }
 }
 `;
+
+const copyScript = `
+for (const details of document.querySelectorAll(".copy-table")) {
+  const button = details.querySelector("summary");
+  const label = button.querySelector("span");
+  const text = details.querySelector("textarea");
+  const status = details.querySelector("[role=status]");
+  let reset;
+
+  button.addEventListener("click", async event => {
+    if (details.open) return;
+    event.preventDefault();
+    details.open = true;
+    text.focus();
+    text.select();
+    // The synchronous copy command can work during the click in a sandboxed
+    // iframe even when the async clipboard API is unavailable.
+    let copied = false;
+    try {
+      copied = document.execCommand("copy");
+      if (!copied && navigator.clipboard) {
+        await navigator.clipboard.writeText(text.value);
+        copied = true;
+      }
+    } catch {
+      // Keep the selected text visible for manual copying.
+    }
+    if (!copied) return;
+
+    details.open = false;
+    button.focus();
+    label.textContent = "Copied";
+    status.textContent = "Table copied";
+    clearTimeout(reset);
+    reset = setTimeout(() => {
+      label.textContent = "Copy table";
+      status.textContent = "";
+    }, 2000);
+  });
+}
+`;
+
+const columns = ["Name", "Average", "Improved", "Regressed"];
 
 export function formatArtifact(
   experiments: ExperimentReport[],
@@ -157,6 +206,7 @@ ${hasCharts ? `<p class="legend"><span class="current">Current score</span>${has
 ${experiments.map(renderExperiment).join("\n")}
 ${evaluatedCommit ? `<footer>Evaluated commit <code>${escapeHtml(evaluatedCommit)}</code></footer>` : ""}
 </main>
+${rows.length ? `<script>${copyScript}</script>` : ""}
 </body>
 </html>`;
 }
@@ -176,9 +226,25 @@ ${scores || metrics ? scores + metrics : '<p class="empty">No scores or metrics 
 
 function renderTable(label: string, rows: ReportRow[]) {
   if (!rows.length) return "";
-  return `<div class="scroll" role="region" aria-label="${label}" tabindex="0"><table>
-<caption>${label}</caption>
-<thead><tr><th scope="col">Name</th><th scope="col">Average</th><th scope="col">Improved</th><th scope="col">Regressed</th></tr></thead>
+  const copyText = [
+    columns,
+    ...rows.map(row => [
+      row.name,
+      [row.avg, row.delta].filter(Boolean).join(" "),
+      row.improvements?.toString() ?? "—",
+      row.regressions?.toString() ?? "—",
+    ]),
+  ]
+    .map(cells => cells.map(cell => cell.replace(/[\t\r\n]+/g, " ")).join("\t"))
+    .join("\n");
+  return `<div class="table-toolbar"><span>${label}</span>
+<details class="copy-table">
+<summary title="Copy ${label.toLowerCase()} table"><span>Copy table</span></summary>
+<span class="copy-status" role="status"></span>
+<label>Copy this text<textarea rows="5" readonly>${escapeHtml(copyText)}</textarea></label>
+</details></div>
+<div class="scroll" role="region" aria-label="${label}" tabindex="0"><table aria-label="${label}">
+<thead><tr>${columns.map(column => `<th scope="col">${column}</th>`).join("")}</tr></thead>
 <tbody>${rows
     .map(
       row => `<tr>

@@ -139,7 +139,10 @@ it("writes job summaries and publishes opt-in PR artifacts through the REST API"
               regressions: 1,
             },
           },
-          metrics: { Latency: { name: "Latency", metric: 1, unit: "s" } },
+          metrics: {
+            Latency: { name: "Latency", metric: 1, unit: "s" },
+            Duration: { name: "Duration", metric: 2, unit: "s" },
+          },
         });
         onSummary({
           projectName: "Tool selection",
@@ -180,7 +183,14 @@ it("writes job summaries and publishes opt-in PR artifacts through the REST API"
       'aria-label="Current score 100.0%, baseline score 85.0%"',
     );
     expect(html).toContain("&lt;script&gt;example&lt;/script&gt;");
-    expect(html).not.toContain("<script>");
+    expect(html).not.toContain("<script>example</script>");
+    expect(html.match(/<span>Copy table<\/span>/g)).toHaveLength(2);
+    expect(html).toContain(
+      "Name\tAverage\tImproved\tRegressed\nAccuracy\t100% (+15pp)\t3\t—",
+    );
+    expect(html).toContain(
+      "Name\tAverage\tImproved\tRegressed\nDuration\t2s\t—\t—",
+    );
     expect(html).not.toContain("Latency");
     expect(html).toContain('href="https://example.com/experiment"');
 
