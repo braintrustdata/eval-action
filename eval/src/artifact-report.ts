@@ -1,0 +1,233 @@
+export interface ReportRow {
+  name: string;
+  avg: string;
+  delta: string;
+  improvements?: number;
+  regressions?: number;
+  scorePercent?: number;
+  baselinePercent?: number;
+}
+
+interface ExperimentReport {
+  projectName: string;
+  experimentName: string;
+  experimentUrl?: string | null;
+  scoreRows: ReportRow[];
+  metricRows: ReportRow[];
+}
+
+// Palette values follow the Braintrust app's primary, accent, comparison, good,
+// and bad tokens. Keep the report self-contained for GitHub's preview.
+const styles = `
+:root {
+  color-scheme: light dark;
+  --surface: #fff;
+  --muted: #fafafa;
+  --border: #e4e4e7;
+  --text: #18181b;
+  --secondary: #52525c;
+  --accent: #3a4af8;
+  --baseline: #7436d9;
+  --good: #007a55;
+  --good-bg: #ecfdf5;
+  --bad: #b91c3e;
+  --bad-bg: #fef2f5;
+  font: 14px/1.45 Inter, system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --surface: #09090b;
+    --muted: #18181b;
+    --border: #3f3f46;
+    --text: #fafafa;
+    --secondary: #d4d4d8;
+    --accent: #9eb6ff;
+    --baseline: #cdb5fd;
+    --good: #5ee9b5;
+    --good-bg: #002c22;
+    --bad: #fca5b8;
+    --bad-bg: #450a17;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--surface); color: var(--text); }
+main { max-width: 68rem; margin: auto; padding: clamp(1rem, 4vw, 2.5rem); }
+h1, h2, p { margin: 0; }
+h1 { font-size: clamp(1.65rem, 4vw, 2.25rem); letter-spacing: -.04em; line-height: 1.1; }
+h2 { font-size: 1rem; font-weight: 650; overflow-wrap: anywhere; }
+a { color: var(--accent); text-underline-offset: .2em; }
+a:focus-visible, .scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.brand, .project, .legend, caption, footer { color: var(--secondary); }
+.brand { margin-bottom: .4rem; font-weight: 650; }
+.project { margin: 0 0 .2rem; overflow-wrap: anywhere; font-size: .85rem; }
+.totals, article, .notice { border: 1px solid var(--border); border-radius: 12px; }
+.totals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 1.4rem 0; background: var(--muted); }
+.totals div { padding: clamp(.55rem, 2vw, 1rem); }
+.totals div + div { border-left: 1px solid var(--border); }
+dt { color: var(--secondary); overflow-wrap: anywhere; font-size: .85rem; }
+dd { margin: .25rem 0 0; font-size: 1.5rem; font-weight: 650; line-height: 1; }
+dd, .value, .count { font-variant-numeric: tabular-nums; }
+.good { color: var(--good); }
+.bad { color: var(--bad); }
+.notice { margin: 1rem 0; padding: .8rem 1rem; background: var(--bad-bg); }
+.notice a { color: inherit; }
+article { margin-top: 1rem; }
+article header { display: flex; gap: .65rem 1.1rem; flex-wrap: wrap; align-items: center; justify-content: space-between; padding: .9rem 1rem; }
+article a { white-space: nowrap; font-size: .85rem; }
+.legend { display: flex; gap: 1rem; flex-wrap: wrap; margin: 1.25rem 0 .5rem; font-size: .85rem; }
+.legend span::before { display: inline-block; margin-right: .4rem; content: ""; }
+.legend .current::before { width: .8rem; height: .45rem; border-radius: 2px; background: var(--accent); }
+.legend .baseline::before { width: .16rem; height: .7rem; vertical-align: -.13rem; background: var(--baseline); }
+.scroll { overflow-x: auto; }
+table { width: 100%; min-width: 32rem; border-collapse: collapse; text-align: left; }
+caption { padding: .5rem 1rem; border-top: 1px solid var(--border); background: var(--muted); text-align: left; font-size: .85rem; font-weight: 650; }
+th, td { padding: .6rem 1rem; border-top: 1px solid var(--border); }
+thead th { color: var(--secondary); font-size: .8rem; font-weight: 550; }
+tbody th { width: 34%; overflow-wrap: anywhere; font-weight: 550; }
+td:nth-child(n+3), thead th:nth-child(n+3) { text-align: right; }
+.value { font-weight: 650; }
+.delta { margin-left: .35rem; color: var(--secondary); font-size: .85rem; }
+.count { display: inline-block; min-width: 1.7rem; padding: .1rem .45rem; border-radius: 5px; text-align: center; font-weight: 550; }
+.count.good { background: var(--good-bg); }
+.count.bad { background: var(--bad-bg); }
+.track { position: relative; width: 100%; min-width: 5rem; max-width: 12rem; height: .42rem; margin-top: .4rem; border-radius: 3px; background: var(--border); }
+.fill { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+.marker { position: absolute; top: -.18rem; width: 2px; height: .78rem; transform: translateX(-50%); background: var(--baseline); }
+.empty { margin: .65rem 1rem 1rem; color: var(--secondary); }
+footer { margin-top: 1.4rem; font-size: .8rem; overflow-wrap: anywhere; }
+@media (max-width: 36rem) {
+  table { min-width: 0; table-layout: fixed; }
+  th, td { padding: .55rem .4rem; overflow-wrap: anywhere; }
+  th:first-child { width: 32%; padding-left: .65rem; }
+  th:nth-child(2) { width: 30%; }
+  th:last-child, td:last-child { padding-right: .65rem; }
+  thead th { font-size: .75rem; }
+  .track { min-width: 0; }
+  .delta { display: block; margin: .1rem 0 0; }
+}
+`;
+
+export function formatArtifact(
+  experiments: ExperimentReport[],
+  evaluatedCommit?: string,
+  failureLogs?: string,
+) {
+  const rows = experiments.flatMap(exp => [
+    ...exp.scoreRows,
+    ...exp.metricRows,
+  ]);
+  const changes = rows.reduce(
+    (counts, row) => ({
+      improved: counts.improved + (row.improvements ?? 0),
+      regressed: counts.regressed + (row.regressions ?? 0),
+    }),
+    { improved: 0, regressed: 0 },
+  );
+  const logs = safeLink(failureLogs);
+  const hasCharts = rows.some(row => inScoreRange(row.scorePercent));
+  const hasBaseline = rows.some(
+    row => inScoreRange(row.scorePercent) && inScoreRange(row.baselinePercent),
+  );
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Braintrust eval report</title>
+<style>${styles}</style>
+</head>
+<body>
+<main>
+<header>
+<p class="brand">Braintrust</p>
+<h1>Eval report</h1>
+</header>
+${failureLogs ? `<p class="notice bad"><strong>Evals failed.</strong>${logs ? ` <a href="${logs}">View workflow logs</a>` : ""}</p>` : ""}
+${
+  experiments.length
+    ? `<dl class="totals">
+<div><dt>Experiments</dt><dd>${experiments.length}</dd></div>
+<div><dt>Reported improvements</dt><dd class="good">${changes.improved}</dd></div>
+<div><dt>Reported regressions</dt><dd class="bad">${changes.regressed}</dd></div>
+</dl>`
+    : "<p>No experiments to report.</p>"
+}
+${hasCharts ? `<p class="legend"><span class="current">Current score</span>${hasBaseline ? '<span class="baseline">Baseline score</span>' : ""}</p>` : ""}
+${experiments.map(renderExperiment).join("\n")}
+${evaluatedCommit ? `<footer>Evaluated commit <code>${escapeHtml(evaluatedCommit)}</code></footer>` : ""}
+</main>
+</body>
+</html>`;
+}
+
+function renderExperiment(experiment: ExperimentReport) {
+  const url = safeLink(experiment.experimentUrl);
+  const scores = renderTable("Scores", experiment.scoreRows);
+  const metrics = renderTable("Metrics", experiment.metricRows);
+  return `<article>
+<header>
+<div><p class="project">${escapeHtml(experiment.projectName)}</p><h2>${escapeHtml(experiment.experimentName)}</h2></div>
+${url ? `<a href="${url}" target="_blank" rel="noopener noreferrer">View in Braintrust ↗</a>` : ""}
+</header>
+${scores || metrics ? scores + metrics : '<p class="empty">No scores or metrics to display.</p>'}
+</article>`;
+}
+
+function renderTable(label: string, rows: ReportRow[]) {
+  if (!rows.length) return "";
+  return `<div class="scroll" role="region" aria-label="${label}" tabindex="0"><table>
+<caption>${label}</caption>
+<thead><tr><th scope="col">Name</th><th scope="col">Average</th><th scope="col">Improved</th><th scope="col">Regressed</th></tr></thead>
+<tbody>${rows
+    .map(
+      row => `<tr>
+<th scope="row">${escapeHtml(row.name)}</th>
+<td><span class="value">${escapeHtml(row.avg)}</span>${row.delta ? `<span class="delta">${escapeHtml(row.delta)}</span>` : ""}${scoreChart(row)}</td>
+<td>${count(row.improvements, "good")}</td>
+<td>${count(row.regressions, "bad")}</td>
+</tr>`,
+    )
+    .join("\n")}</tbody>
+</table></div>`;
+}
+
+function count(value: number | undefined, tone: "good" | "bad") {
+  if (!value) return value === 0 ? "0" : "—";
+  return `<span class="count ${tone}">${value}</span>`;
+}
+
+function inScoreRange(value: number | undefined): value is number {
+  return value !== undefined && value >= 0 && value <= 100;
+}
+
+function scoreChart({ scorePercent, baselinePercent }: ReportRow) {
+  if (!inScoreRange(scorePercent)) return "";
+  const baseline = inScoreRange(baselinePercent)
+    ? baselinePercent.toFixed(1)
+    : undefined;
+  const label = baseline
+    ? `Current score ${scorePercent.toFixed(1)}%, baseline score ${baseline}%`
+    : `Current score ${scorePercent.toFixed(1)}%`;
+  return `<div class="track" role="img" aria-label="${label}" title="${label}"><span class="fill" style="width:${scorePercent.toFixed(1)}%"></span>${baseline ? `<span class="marker" style="left:${baseline}%"></span>` : ""}</div>`;
+}
+
+function safeLink(value?: string | null) {
+  if (!value) return undefined;
+  try {
+    const url = new URL(value);
+    if (url.protocol === "https:" || url.protocol === "http:")
+      return escapeHtml(url.href);
+  } catch {
+    return undefined;
+  }
+}
+
+function escapeHtml(value: string) {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}

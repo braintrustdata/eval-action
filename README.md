@@ -221,7 +221,9 @@ disabled, the job summary and workflow logs are available without
     comment: ${{ github.event_name == 'pull_request' }}
 ```
 
-Set `pr_artifact: true` to publish the final report to the PR's Artifacts tab.
+Set `pr_artifact: true` to publish a visual HTML report to the PR's Artifacts tab.
+Open the artifact's preview to compare scores with their baselines and review
+improvements and regressions.
 GitHub.com users can enable the tab in
 [Feature preview](https://docs.github.com/en/pull-requests/reference/pull-request-artifacts).
 Artifact publishing errors appear as workflow warnings.

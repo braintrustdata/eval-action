@@ -6,6 +6,7 @@ import {
   upsertComment,
 } from "./pull-request";
 import { type ExperimentSummary, runEval } from "./braintrust";
+import { formatArtifact, type ReportRow } from "./artifact-report";
 import { z } from "zod";
 
 const nodeManagers = ["npm", "pnpm"];
@@ -149,7 +150,7 @@ async function reportEval(
     ? await getEvaluatedCommit(params.root)
     : undefined;
 
-  async function publishFinalReport(report: string) {
+  async function publishFinalReport(report: string, failureLogs?: string) {
     if (process.env.GITHUB_STEP_SUMMARY) {
       try {
         await core.summary.addRaw(report, true).write();
@@ -159,7 +160,14 @@ async function reportEval(
     }
     if (params.pr_artifact) {
       try {
-        await publishArtifact(report, evaluatedCommit);
+        const experiments = summaries.map(summary => ({
+          ...summary,
+          ...reportRows(summary, reportFilters),
+        }));
+        await publishArtifact(
+          formatArtifact(experiments, evaluatedCommit, failureLogs),
+          evaluatedCommit,
+        );
       } catch (error) {
         core.warning(`PR artifact could not be published: ${error}`);
       }
@@ -194,7 +202,7 @@ async function reportEval(
         `Evals failed. See the [workflow logs](${logs}) for details.`,
         ...tables(),
       ].join("\n\n");
-    await publishFinalReport(report);
+    await publishFinalReport(report, logs);
     await upsertComment(report);
     throw error;
   }
@@ -237,13 +245,6 @@ interface ReportFilters {
   metrics: string[];
 }
 
-interface ReportRow {
-  name: string;
-  avg: string;
-  improvements?: number;
-  regressions?: number;
-}
-
 export function formatSummary(
   summary: ExperimentSummary,
   reportFilters: Partial<ReportFilters> = {},
@@ -252,6 +253,15 @@ export function formatSummary(
   const text = summary.experimentUrl
     ? `**[${label}](${summary.experimentUrl})**`
     : `**${label}**`;
+  const { scoreRows, metricRows } = reportRows(summary, reportFilters);
+  const table = formatResultsTable(scoreRows, metricRows);
+  return table ? `${text}\n\n${table}` : text;
+}
+
+function reportRows(
+  summary: ExperimentSummary,
+  reportFilters: Partial<ReportFilters>,
+): { scoreRows: ReportRow[]; metricRows: ReportRow[] } {
   const reportScores = reportFilters.scores ?? [];
   const reportMetrics = reportFilters.metrics ?? [];
 
@@ -269,7 +279,13 @@ export function formatSummary(
 
       return {
         name,
-        avg: `${round(scoreSummary.score * 100, 1)}%${diffText}`,
+        avg: `${round(scoreSummary.score * 100, 1)}%`,
+        delta: diffText.trim(),
+        scorePercent: scoreSummary.score * 100,
+        baselinePercent:
+          scoreSummary.diff == null
+            ? undefined
+            : (scoreSummary.score - scoreSummary.diff) * 100,
         improvements: scoreSummary.improvements,
         regressions: scoreSummary.regressions,
       };
@@ -291,14 +307,14 @@ export function formatSummary(
       }
       return {
         name,
-        avg: `${round(metricSummary.metric, 2)}${metricSummary.unit}${diffText}`,
+        avg: `${round(metricSummary.metric, 2)}${metricSummary.unit}`,
+        delta: diffText.trim(),
         improvements: metricSummary.improvements,
         regressions: metricSummary.regressions,
       };
     });
 
-  const table = formatResultsTable(scoreRows, metricRows);
-  return table ? `${text}\n\n${table}` : text;
+  return { scoreRows, metricRows };
 }
 
 function formatResultsTable(scoreRows: ReportRow[], metricRows: ReportRow[]) {
@@ -329,8 +345,8 @@ function formatResultSection(
   }
 
   const rows = rowData.map(
-    ({ name, avg, improvements, regressions }) =>
-      `${capitalize(name)} | ${avg} | ${
+    ({ name, avg, delta, improvements, regressions }) =>
+      `${capitalize(name)} | ${delta ? `${avg} ${delta}` : avg} | ${
         improvements !== undefined && improvements > 0
           ? `${improvements} 🟢`
           : `-`

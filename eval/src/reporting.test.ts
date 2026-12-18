@@ -100,7 +100,19 @@ it("writes job summaries and publishes opt-in PR artifacts through the REST API"
           projectName: "project",
           experimentName: "experiment",
           experimentUrl: "https://example.com/experiment",
-          scores: { Accuracy: { name: "Accuracy", score: 1 } },
+          scores: {
+            Accuracy: {
+              name: "Accuracy",
+              score: 1,
+              diff: 0.15,
+              improvements: 3,
+            },
+            "<script>example</script>": {
+              name: "markup",
+              score: 0.7,
+              regressions: 1,
+            },
+          },
           metrics: { Latency: { name: "Latency", metric: 1, unit: "s" } },
         });
         if (fail) throw new Error("bt eval failed");
@@ -126,10 +138,19 @@ it("writes job summaries and publishes opt-in PR artifacts through the REST API"
         /^\/repos\/org\/repo\/pulls\/7\/artifacts\/[\w .-]{1,231}$/,
       ),
       body: {
-        body: `${report}\n\nEvaluated commit: \`${evaluated}\``,
+        type: "embedded_html",
+        body: expect.stringContaining(evaluated),
         commit_oid: head,
       },
     });
+    const html = (requests[0].body as { body: string }).body;
+    expect(html).toContain(
+      'aria-label="Current score 100.0%, baseline score 85.0%"',
+    );
+    expect(html).toContain("&lt;script&gt;example&lt;/script&gt;");
+    expect(html).not.toContain("<script>");
+    expect(html).not.toContain("Latency");
+    expect(html).toContain('href="https://example.com/experiment"');
 
     status = 403;
     expect(await reportEval()).toBe(report);
@@ -148,7 +169,12 @@ it("writes job summaries and publishes opt-in PR artifacts through the REST API"
     expect(requests).toHaveLength(3);
     expect(requests[2]).toMatchObject({
       path: requests[0].path,
-      body: { body: expect.stringContaining(partial), commit_oid: head },
+      body: {
+        body: expect.stringContaining(
+          "https://github.example.com/org/repo/actions/runs/42",
+        ),
+        commit_oid: head,
+      },
     });
     expect(setFailed).toHaveBeenCalledWith("Error: bt eval failed");
   } finally {

@@ -50,9 +50,10 @@ export async function publishArtifact(
     .trim()
     .slice(0, 180);
   const hash = createHash("sha256").update(key).digest("hex").slice(0, 16);
+  // GitHub does not let an existing Markdown artifact change its type.
   const name = label
-    ? `Braintrust evals - ${label} - ${hash}`
-    : `Braintrust evals - ${hash}`;
+    ? `Braintrust eval report - ${label} - ${hash}`
+    : `Braintrust eval report - ${hash}`;
   const { context } = github;
   const prHead = context.payload.pull_request?.head?.sha;
   // GitHub shows reports for the PR head by default. Record the tested merge
@@ -61,10 +62,6 @@ export async function publishArtifact(
     context.eventName === "pull_request" && evaluatedCommit === context.sha
       ? (prHead ?? evaluatedCommit)
       : evaluatedCommit;
-  const body = evaluatedCommit
-    ? `${report}\n\nEvaluated commit: \`${evaluatedCommit}\``
-    : report;
-
   await Promise.all(
     prs.map(async pr => {
       try {
@@ -75,7 +72,8 @@ export async function publishArtifact(
             repo: pr.repo,
             pull_number: pr.issue_number,
             identifier: name,
-            body,
+            type: "embedded_html",
+            body: report,
             commit_oid: commit,
             headers: { "X-GitHub-Api-Version": "2026-03-10" },
           },
