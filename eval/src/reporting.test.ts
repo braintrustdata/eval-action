@@ -142,6 +142,12 @@ it("writes job summaries and publishes opt-in PR artifacts through the REST API"
           },
           metrics: { Latency: { name: "Latency", metric: 1, unit: "s" } },
         });
+        onSummary({
+          projectName: "Tool selection",
+          experimentName: "experiment",
+          experimentUrl: "https://example.com/tool-selection",
+          scores: {},
+        });
         if (fail) throw new Error("bt eval failed");
       });
       await run();
@@ -208,7 +214,7 @@ it("writes job summaries and publishes opt-in PR artifacts through the REST API"
     vi.stubEnv("INPUT_COMMENT", "true");
     vi.stubEnv("INPUT_PR_ARTIFACT_NAME", "Braintrust evals - Node suite");
     const artifactLink =
-      "[View the eval report](https://github.example.com/org/repo/pull/7/artifacts/1)";
+      "[View full eval report](https://github.example.com/org/repo/pull/7/artifacts/1)";
     expect(await reportEval()).toBe(report);
     expect(requests.at(-1)?.path).toBe(
       "/repos/org/repo/pulls/7/artifacts/Braintrust evals - Node suite",
@@ -217,6 +223,13 @@ it("writes job summaries and publishes opt-in PR artifacts through the REST API"
       commentUpdates.some(body => body.includes("Evals in progress")),
     ).toBe(true);
     expect(commentUpdates.at(-1)).toContain(artifactLink);
+    expect(commentUpdates.at(-1)).toMatch(/^## Braintrust evals\n/);
+    expect(commentUpdates.at(-1)).toContain(
+      "- [project](<https://example.com/experiment>)",
+    );
+    expect(commentUpdates.at(-1)).toContain(
+      "- [Tool selection](<https://example.com/tool-selection>)",
+    );
     expect(commentUpdates.at(-1)).not.toContain("Accuracy");
 
     expect(await reportEval(true)).toBe(partial);

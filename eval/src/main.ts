@@ -169,13 +169,23 @@ async function reportEval(
           evaluatedCommit,
         );
         if (links.size) {
+          const experimentLinks = formatExperimentLinks(summaries);
           return (pullNumber: number) => {
             const url = links.get(pullNumber);
             if (!url) return report;
             const failure = failureLogs
-              ? `Evals failed. See the [workflow logs](${failureLogs}) for details.\n\n`
+              ? `Evals failed. See the [workflow logs](${failureLogs}) for details.`
               : "";
-            return `${TITLE}${failure}[View the eval report](${url})`;
+            return [
+              "## Braintrust evals",
+              failure,
+              `[View full eval report](${url})`,
+              experimentLinks
+                ? `**Experiments in Braintrust**\n\n${experimentLinks}`
+                : "",
+            ]
+              .filter(Boolean)
+              .join("\n\n");
           };
         }
       } catch (error) {
@@ -229,6 +239,34 @@ async function reportEval(
     core.warning(`Final comment update failed, retrying: ${error}`);
     await upsertComment(finalComment);
   }
+}
+
+function formatExperimentLinks(summaries: ExperimentSummary[]) {
+  const projectCounts = new Map<string, number>();
+  for (const { projectName } of summaries) {
+    projectCounts.set(projectName, (projectCounts.get(projectName) ?? 0) + 1);
+  }
+  return summaries
+    .flatMap(({ projectName, experimentName, experimentUrl }) => {
+      let url: URL;
+      try {
+        url = new URL(experimentUrl ?? "");
+      } catch {
+        return [];
+      }
+      if (url.protocol !== "https:" && url.protocol !== "http:") return [];
+      const name =
+        projectName && projectCounts.get(projectName) === 1
+          ? projectName
+          : [projectName, experimentName].filter(Boolean).join(" · ");
+      const label = name
+        .replace(/\s+/g, " ")
+        .trim()
+        .replace(/[\\[\]`*_&<>]/g, "\\$&");
+      const href = url.href.replaceAll("<", "%3C").replaceAll(">", "%3E");
+      return [`- [${label || "Experiment"}](<${href}>)`];
+    })
+    .join("\n");
 }
 
 /** Sets the step outputs and returns the number of score regressions. */
