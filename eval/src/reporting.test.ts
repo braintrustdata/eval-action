@@ -8,6 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it, vi } from "vite-plus/test";
 import { runEval } from "./braintrust";
+import { formatArtifact } from "./artifact-report";
 
 vi.mock("./braintrust", () => ({ runEval: vi.fn() }));
 vi.mock("@actions/core", async importOriginal => ({
@@ -182,6 +183,7 @@ it("writes job summaries and publishes opt-in PR artifacts through the REST API"
     expect(html).toContain(
       'aria-label="Current score 100.0%, baseline score 85.0%"',
     );
+    expect(html).toContain('<span class="change-number good">+15 pp</span>');
     expect(html).toContain("&lt;script&gt;example&lt;/script&gt;");
     expect(html).not.toContain("<script>example</script>");
     expect(html.match(/<span>Copy table<\/span>/g)).toHaveLength(1);
@@ -257,4 +259,59 @@ it("writes job summaries and publishes opt-in PR artifacts through the REST API"
     server.close();
     await rm(temp, { recursive: true, force: true });
   }
+});
+
+it("ranks score changes per experiment and uses the same scale across charts", () => {
+  const report = formatArtifact([
+    {
+      projectName: "project",
+      experimentName: "first",
+      scoreRows: [
+        {
+          name: "Smaller improvement",
+          avg: "72%",
+          delta: "(+2pp)",
+          scoreChange: 2,
+        },
+        {
+          name: "Largest regression",
+          avg: "62%",
+          delta: "(-8pp)",
+          scoreChange: -8,
+        },
+        { name: "Unchanged", avg: "90%", delta: "(+0pp)", scoreChange: 0 },
+      ],
+      metricRows: [],
+    },
+    {
+      projectName: "project",
+      experimentName: "second",
+      scoreRows: [
+        { name: "Other score", avg: "74%", delta: "(+4pp)", scoreChange: 4 },
+      ],
+      metricRows: [],
+    },
+    {
+      projectName: "project",
+      experimentName: "without baseline",
+      scoreRows: [{ name: "New score", avg: "80%", delta: "" }],
+      metricRows: [],
+    },
+  ]);
+  const charts = [
+    ...report.matchAll(/<section class="score-changes"[\s\S]*?<\/section>/g),
+  ].map(([chart]) => chart);
+  expect(charts).toHaveLength(2);
+  expect(charts[0].indexOf("Largest regression")).toBeLessThan(
+    charts[0].indexOf("Smaller improvement"),
+  );
+  expect(charts[0]).toContain('class="change-bar bad" style="width:50.000%"');
+  expect(charts[0]).toContain('class="change-bar zero"');
+  expect(charts[1]).toContain('class="change-bar good" style="width:25.000%"');
+  for (const chart of charts) {
+    expect(chart).toContain(
+      "<span>−8 pp</span><span>0</span><span>+8 pp</span>",
+    );
+  }
+  expect(report).toContain('<th scope="row">New score</th>');
 });

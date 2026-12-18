@@ -333,6 +333,10 @@ function reportRows(
         avg: `${round(scoreSummary.score * 100, 1)}%`,
         delta: diffText.trim(),
         scorePercent: scoreSummary.score * 100,
+        scoreChange:
+          scoreSummary.diff == null
+            ? undefined
+            : round(scoreSummary.diff * 100, 2),
         baselinePercent:
           scoreSummary.diff == null
             ? undefined

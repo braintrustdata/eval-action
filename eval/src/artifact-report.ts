@@ -5,6 +5,7 @@ export interface ReportRow {
   improvements?: number;
   regressions?: number;
   scorePercent?: number;
+  scoreChange?: number;
   baselinePercent?: number;
 }
 
@@ -100,6 +101,18 @@ td:nth-child(n+3), thead th:nth-child(n+3) { text-align: right; }
 .track { position: relative; width: 100%; min-width: 5rem; max-width: 12rem; height: .42rem; margin-top: .4rem; border-radius: 3px; background: var(--border); }
 .fill { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
 .marker { position: absolute; top: -.18rem; width: 2px; height: .78rem; transform: translateX(-50%); background: var(--baseline); }
+.score-changes { padding: .75rem 1rem 1rem; border-top: 1px solid var(--border); }
+.score-changes h3 { margin: 0 0 .65rem; font-size: .85rem; }
+.change-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) 5rem; gap: .35rem .8rem; align-items: center; }
+.change-name { font-size: .85rem; overflow-wrap: anywhere; }
+.change-track { position: relative; height: 1.1rem; background: var(--muted); border-radius: 4px; }
+.change-track::after { position: absolute; top: 0; bottom: 0; left: 50%; width: 1px; background: var(--border); content: ""; }
+.change-bar { display: block; position: absolute; top: .2rem; bottom: .2rem; border-radius: 2px; }
+.change-bar.good { left: 50%; background: var(--good); }
+.change-bar.bad { right: 50%; background: var(--bad); }
+.change-bar.zero { left: 50%; width: 4px; transform: translateX(-50%); background: var(--secondary); z-index: 1; }
+.change-number { font-size: .85rem; text-align: right; font-variant-numeric: tabular-nums; }
+.change-axis { grid-column: 2; display: flex; justify-content: space-between; color: var(--secondary); font-size: .72rem; font-variant-numeric: tabular-nums; }
 .empty { margin: .65rem 1rem 1rem; color: var(--secondary); }
 footer { margin-top: 1.4rem; font-size: .8rem; overflow-wrap: anywhere; }
 @media (max-width: 36rem) {
@@ -111,6 +124,8 @@ footer { margin-top: 1.4rem; font-size: .8rem; overflow-wrap: anywhere; }
   thead th { font-size: .75rem; }
   .track { min-width: 0; }
   .delta { display: block; margin: .1rem 0 0; }
+  .change-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) 3.6rem; gap: .35rem .4rem; }
+  .change-axis { font-size: .67rem; }
 }
 `;
 
@@ -178,6 +193,15 @@ export function formatArtifact(
   const hasBaseline = rows.some(
     row => inScoreRange(row.scorePercent) && inScoreRange(row.baselinePercent),
   );
+  const changeScale = experiments.reduce(
+    (max, experiment) =>
+      experiment.scoreRows.reduce(
+        (scale, row) =>
+          Math.max(scale, Math.ceil(Math.abs(row.scoreChange ?? 0))),
+        max,
+      ),
+    1,
+  );
 
   return `<!doctype html>
 <html lang="en">
@@ -204,7 +228,7 @@ ${
     : "<p>No experiments to report.</p>"
 }
 ${hasCharts ? `<p class="legend"><span class="current">Current score</span>${hasBaseline ? '<span class="baseline">Baseline score</span>' : ""}</p>` : ""}
-${experiments.map(renderExperiment).join("\n")}
+${experiments.map(experiment => renderExperiment(experiment, changeScale)).join("\n")}
 ${evaluatedCommit ? `<footer>Evaluated commit <code>${escapeHtml(evaluatedCommit)}</code></footer>` : ""}
 </main>
 ${rows.length ? `<script>${copyScript}</script>` : ""}
@@ -212,15 +236,43 @@ ${rows.length ? `<script>${copyScript}</script>` : ""}
 </html>`;
 }
 
-function renderExperiment(experiment: ExperimentReport) {
+function renderExperiment(experiment: ExperimentReport, changeScale: number) {
   const url = safeLink(experiment.experimentUrl);
   return `<article>
 <header>
 <div><p class="project">${escapeHtml(experiment.projectName)}</p><h2>${escapeHtml(experiment.experimentName)}</h2></div>
 ${url ? `<a href="${url}" target="_blank" rel="noopener noreferrer">View in Braintrust ↗</a>` : ""}
 </header>
+${renderScoreChanges(experiment.scoreRows, changeScale)}
 ${renderTable(experiment)}
 </article>`;
+}
+
+function renderScoreChanges(rows: ReportRow[], scale: number) {
+  const changes = rows
+    .flatMap(row =>
+      row.scoreChange === undefined
+        ? []
+        : [{ name: row.name, change: row.scoreChange }],
+    )
+    .sort((a, b) => Math.abs(b.change) - Math.abs(a.change));
+  if (!changes.length) return "";
+
+  return `<section class="score-changes" aria-label="Score changes from baseline">
+<h3>Score changes from baseline</h3>
+<div class="change-grid">
+${changes
+  .map(({ name, change }) => {
+    const tone = change < 0 ? "bad" : change > 0 ? "good" : "zero";
+    const width = (Math.abs(change) / scale) * 50;
+    return `<span class="change-name">${escapeHtml(name)}</span>
+<span class="change-track" aria-hidden="true"><span class="change-bar ${tone}"${change ? ` style="width:${width.toFixed(3)}%"` : ""}></span></span>
+<span class="change-number ${tone}">${change < 0 ? "−" : change > 0 ? "+" : ""}${Math.abs(change)} pp</span>`;
+  })
+  .join("\n")}
+<div class="change-axis" aria-hidden="true"><span>−${scale} pp</span><span>0</span><span>+${scale} pp</span></div>
+</div>
+</section>`;
 }
 
 function renderTable({ scoreRows, metricRows }: ExperimentReport) {
