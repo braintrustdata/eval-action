@@ -295,7 +295,7 @@ function renderTable({ scoreRows, metricRows }: ExperimentReport) {
       ]),
     ]),
   ]
-    .map(cells => cells.map(cell => cell.replace(/[\t\r\n]+/g, " ")).join("\t"))
+    .map(cells => cells.map(formatClipboardCell).join("\t"))
     .join("\n");
   return `<div class="table-toolbar"><span>Results</span>
 <details class="copy-table">
@@ -322,6 +322,13 @@ ${rows
   )
   .join("\n")}
 </table></div>`;
+}
+
+function formatClipboardCell(value: string) {
+  const cell = value.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ");
+  // Preserve the TSV cell boundary and force formula-like cells to paste as text.
+  const leading = cell.trimStart().normalize("NFKC");
+  return /^[=+@"-]/.test(leading) ? `'${cell}` : cell;
 }
 
 function count(value: number | undefined, tone: "good" | "bad") {

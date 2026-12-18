@@ -315,3 +315,32 @@ it("ranks score changes per experiment and uses the same scale across charts", (
   }
   expect(report).toContain('<th scope="row">New score</th>');
 });
+
+it("escapes formula-like clipboard cells without changing the visible labels", () => {
+  const labels = ["=1+1", " \t+2", "\n-3", "@score", "＝4", '"=5"'];
+  const report = formatArtifact([
+    {
+      projectName: "project",
+      experimentName: "experiment",
+      scoreRows: labels.map(name => ({ name, avg: "80%", delta: "" })),
+      metricRows: [],
+    },
+  ]);
+  const copyText = report.match(
+    /<textarea rows="5" readonly>([\s\S]*?)<\/textarea>/,
+  )?.[1];
+  expect(
+    copyText
+      ?.split("\n")
+      .slice(2)
+      .map(row => row.split("\t")),
+  ).toEqual(
+    ["=1+1", "  +2", " -3", "@score", "＝4", "&quot;=5&quot;"].map(label => [
+      `&#39;${label}`,
+      "80%",
+      "—",
+      "—",
+    ]),
+  );
+  expect(report).toContain('<th scope="row">=1+1</th>');
+});
