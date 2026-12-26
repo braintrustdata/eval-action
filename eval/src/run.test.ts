@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import * as core from "@actions/core";
 import { type ExperimentSummary, runEval } from "./braintrust";
-import { upsertComment } from "./comment";
+import { upsertComment } from "./pull-request";
 import { run } from "./main";
 
 vi.mock("@actions/core", () => ({
@@ -12,7 +12,7 @@ vi.mock("@actions/core", () => ({
   warning: vi.fn(),
 }));
 vi.mock("./braintrust", () => ({ runEval: vi.fn() }));
-vi.mock("./comment", () => ({ upsertComment: vi.fn() }));
+vi.mock("./pull-request", () => ({ upsertComment: vi.fn() }));
 
 const regressed: ExperimentSummary = {
   projectName: "project",
