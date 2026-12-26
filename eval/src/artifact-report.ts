@@ -1,3 +1,5 @@
+import type { ExperimentSummary } from "./braintrust";
+
 export interface ReportRow {
   name: string;
   avg: string;
@@ -13,6 +15,7 @@ interface ExperimentReport {
   projectName: string;
   experimentName: string;
   experimentUrl?: string | null;
+  comparison?: ExperimentSummary["comparison"];
   scoreRows: ReportRow[];
   metricRows: ReportRow[];
 }
@@ -238,11 +241,14 @@ ${rows.length ? `<script>${copyScript}</script>` : ""}
 
 function renderExperiment(experiment: ExperimentReport, changeScale: number) {
   const url = safeLink(experiment.experimentUrl);
+  const skipped = experiment.comparison?.status === "skipped";
+  const reason = experiment.comparison?.reason?.trim();
   return `<article>
 <header>
 <div><p class="project">${escapeHtml(experiment.projectName)}</p><h2>${escapeHtml(experiment.experimentName)}</h2></div>
 ${url ? `<a href="${url}" target="_blank" rel="noopener noreferrer">View in Braintrust ↗</a>` : ""}
 </header>
+${skipped ? `<p>Comparison skipped.${reason ? " " + escapeHtml(reason) : ""}</p>` : ""}
 ${renderScoreChanges(experiment.scoreRows, changeScale)}
 ${renderTable(experiment)}
 </article>`;

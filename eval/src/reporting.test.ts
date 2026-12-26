@@ -149,6 +149,7 @@ it("writes job summaries and publishes opt-in PR artifacts through the REST API"
           projectName: "Tool selection",
           experimentName: "experiment",
           experimentUrl: "https://example.com/tool-selection",
+          comparison: { status: "skipped", reason: "Baseline <pending>" },
           scores: {},
         });
         if (fail) throw new Error("bt eval failed");
@@ -157,6 +158,9 @@ it("writes job summaries and publishes opt-in PR artifacts through the REST API"
       const report = (await readFile(summary, "utf8")).trimEnd();
       expect(report).toContain("https://example.com/experiment");
       expect(report).toContain("Accuracy");
+      expect(report).toContain(
+        "Comparison skipped. Baseline &#60;pending&#62;",
+      );
       expect(report).not.toContain("Latency");
       return report;
     };
@@ -199,6 +203,8 @@ it("writes job summaries and publishes opt-in PR artifacts through the REST API"
       "Duration\t2s\t—\t—",
     ]);
     expect(html).not.toContain("Latency");
+    expect(html).toContain("Comparison skipped. Baseline &lt;pending&gt;");
+    expect(html).not.toContain("<pending>");
     expect(html).toContain('href="https://example.com/experiment"');
 
     status = 403;
