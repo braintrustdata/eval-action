@@ -209,6 +209,10 @@ In the `paths` input, separate paths with spaces or newlines. Quote paths that
 contain spaces. If the CLI exits with an error, the step fails. The final report
 includes completed summaries and a link to the workflow logs.
 
+Live progress comments are updated at most once every 30 seconds as experiments
+finish, to avoid hitting GitHub's rate limits. The final comment includes all
+completed experiments without waiting for the progress interval.
+
 Set `comment: false` to skip the live PR comment. With comments and artifacts
 disabled, the job summary and workflow logs are available without
 `pull-requests: write`.
