@@ -111,10 +111,8 @@ it("retains completed summaries when bt exits during a live comment update", asy
   const finished = run();
   await vi.waitFor(() => expect(upsertComment).toHaveBeenCalledTimes(2));
   finishUpdate();
-  await vi.waitFor(() => expect(upsertComment).toHaveBeenCalledTimes(3));
-  expect(vi.mocked(upsertComment).mock.lastCall?.[0]).toContain(
-    "project (second)",
-  );
+  await new Promise<void>(resolve => setImmediate(resolve));
+  expect(upsertComment).toHaveBeenCalledTimes(2);
   finishEval();
   await finished;
 
@@ -127,6 +125,42 @@ it("retains completed summaries when bt exits during a live comment update", asy
   expect(core.setFailed).toHaveBeenCalledWith(
     "Error: bt eval failed (exit code 1)",
   );
+});
+
+it("bounds live comment updates while retaining every completed experiment", async () => {
+  mockInputs({});
+  const clock = vi.spyOn(performance, "now").mockReturnValue(0);
+  try {
+    vi.mocked(runEval).mockImplementation(async (_args, onSummary) => {
+      for (let index = 0; index < 100; index++) {
+        clock.mockReturnValue(index * 100);
+        onSummary({
+          projectName: "project",
+          experimentName: `eval-${index}`,
+          scores: {},
+        });
+        await new Promise<void>(resolve => setImmediate(resolve));
+      }
+      clock.mockReturnValue(30_001);
+      onSummary({
+        projectName: "project",
+        experimentName: "after-cooldown",
+        scores: {},
+      });
+      await new Promise<void>(resolve => setImmediate(resolve));
+    });
+
+    await run();
+
+    expect(upsertComment).toHaveBeenCalledTimes(4);
+    const final = vi.mocked(upsertComment).mock.lastCall?.[0];
+    expect(final).toContain("project (eval-0)");
+    expect(final).toContain("project (eval-99)");
+    expect(final).toContain("project (after-cooldown)");
+    expect(core.setFailed).not.toHaveBeenCalled();
+  } finally {
+    clock.mockRestore();
+  }
 });
 
 it("sets outputs for later steps", async () => {

@@ -88,6 +88,7 @@ const paramsSchema = z
 export type Params = z.infer<typeof paramsSchema>;
 
 const TITLE = "## Braintrust eval report\n";
+const LIVE_COMMENT_INTERVAL_MS = 30_000;
 
 /**
  * The main function for the action.
@@ -196,26 +197,32 @@ async function reportEval(
   }
 
   let update: Promise<void> | undefined;
+  let lastLiveCommentAt = -Infinity;
   async function postLiveResults() {
-    let count: number;
-    do {
-      count = summaries.length;
-      try {
-        const progress = params.pr_artifact
-          ? `Evals in progress. Completed experiments: ${count}.`
-          : tables().join("\n\n");
-        await upsertComment(TITLE + progress);
-      } catch (error) {
-        core.warning(`Live comment update failed: ${error}`);
-      }
-    } while (summaries.length > count);
-    update = undefined;
+    lastLiveCommentAt = performance.now();
+    try {
+      const progress = params.pr_artifact
+        ? `Evals in progress. Completed experiments: ${summaries.length}.`
+        : tables().join("\n\n");
+      await upsertComment(TITLE + progress);
+    } catch (error) {
+      core.warning(`Live comment update failed: ${error}`);
+    } finally {
+      update = undefined;
+    }
   }
   try {
     await runEval(params, summary => {
       summaries.push(summary);
       core.info(formatSummary(summary, reportFilters));
-      update ??= postLiveResults();
+      // Avoid repeatedly editing the PR comment for fast batches of results.
+      // The final report includes all summaries regardless of this live cadence.
+      if (
+        !update &&
+        performance.now() - lastLiveCommentAt >= LIVE_COMMENT_INTERVAL_MS
+      ) {
+        update = postLiveResults();
+      }
     });
   } catch (error) {
     await update;
